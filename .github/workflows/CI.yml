@@ -23,6 +23,7 @@ jobs:
       fail-fast: false
       matrix:
         version:
+          - '1.12'
           - '1.13'
         os:
           - ubuntu-latest
@@ -48,6 +49,34 @@ jobs:
           files: lcov.info
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
+
+  core-only:
+    name: Core-only (extensions unloaded) - Julia ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['1.12', '1.13']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: ${{ matrix.version }}
+      - uses: julia-actions/cache@v3
+      - name: Test core without optional extensions
+        run: |
+          julia --startup-file=no --threads=auto -e '
+            using Pkg, TOML
+            root = pwd()
+            hard_deps = collect(keys(TOML.parsefile(joinpath(root, "Project.toml"))["deps"]))
+            Pkg.activate(temp=true)
+            Pkg.develop(PackageSpec(path=root))
+            Pkg.add(push!(hard_deps, "Test"))
+            include(joinpath(root, "test", "run_core_tests.jl"))
+          '
 
   logistic-compatibility:
     name: Logistic - Julia ${{ matrix.version }} - RxInfer ${{ matrix.rxinfer }}

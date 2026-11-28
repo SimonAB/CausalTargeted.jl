@@ -34,6 +34,7 @@ println(stderr, "TEST_IMPORTS_DONE"); flush(stderr)
 @testset "CausalTargeted" begin
     @include_test "test_test_progress.jl"
     @include_test "test_project_sources.jl"
+    @include_test "test_aqua.jl"
     @include_test "test_covariate_schema.jl"
     @include_test "test_bayesian_gcomp.jl"
     @include_test "test_bayesian_learner.jl"

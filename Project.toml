@@ -90,6 +90,7 @@ email = "simon.babayan@glasgow.ac.uk"
 orcid = "0000-0002-4949-1117"
 
 [extras]
+Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
 CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
 CausalMediation = "f5484d8f-70ea-4f9b-aeb6-8bd66abb6736"
 EvoTrees = "f6006082-12f8-11e9-0c9c-0d5d367ab1e5"
@@ -109,4 +110,4 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 Makie = "ee78f7c6-11fb-53f2-987a-cfe4a2b5a57a"
 
 [targets]
-test = ["Test", "CairoMakie", "Makie", "CausalMediation", "EvoTrees", "FastGaussQuadrature", "GraphPPL", "MLJ", "MLJLinearModels", "MLJFlux", "MLJDecisionTreeInterface", "MLJXGBoostInterface", "MixedModels", "NLopt", "PSIS", "QuadGK", "RxInfer"]
+test = ["Test", "Aqua", "CairoMakie", "Makie", "CausalMediation", "EvoTrees", "FastGaussQuadrature", "GraphPPL", "MLJ", "MLJLinearModels", "MLJFlux", "MLJDecisionTreeInterface", "MLJXGBoostInterface", "MixedModels", "NLopt", "PSIS", "QuadGK", "RxInfer"]
