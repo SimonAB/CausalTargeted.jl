@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-11-28
+
+### Added
+
+- Add the unexported `CausalTargeted.MediationSPI` internal submodule exposing
+  the semver-tracked low-level helper contract consumed by `CausalMediation.jl`,
+  documented in `DESIGN.md`, `BOUNDARIES.md`, and the Documenter API reference.
+- Add `Aqua.jl` quality checks (`test/test_aqua.jl`), Julia `1.12` coverage in
+  the main CI matrix, and a `core-only` extensions-unloaded test suite
+  (`test/run_core_tests.jl`) and CI job.
+
+### Fixed
+
+- Propagate unloaded-extension errors loudly for all nine MLJ/MLJFlux Super
+  Learner candidates (`:mlj_logistic`, `:mlj_mlp`, `:mlj_nn_binary`,
+  `:mlj_ridge`, `:mlj_lasso`, `:mlj_elasticnet`, `:glmnet`, `:glmnet_lasso`,
+  `:glmnet_ridge`) rather than silently falling back to `:mean` or `:logistic`,
+  while retaining `@debug`-logged fallbacks for genuine numerical fit failures.
+- Add `@debug` logging to silent `catch` fallbacks in
+  `src/learners/adapters/glm_count_adapters.jl` and
+  `src/learners/multinomial_sl.jl` (and rethrow unloaded-extension errors in
+  multinomial wrapped fits).
+
+### Changed
+
+- Tighten `CausalMediation` `[compat]` to `"0.3"` and remove duplicate
+  `CategoricalArrays` and `SpecialFunctions` entries from `[extras]` /
+  `[targets].test` in `Project.toml`.
+- Update `README.md`, `CITATION.cff`, `.zenodo.json`, `REGISTRATION.md`,
+  `src/lmtp/lmtp_grid.jl`, and `docs/src/stress_validation.md` to remove stale
+  version/mediation claims and monorepo-specific wording.
+
 ## [0.5.2] - 2026-11-26
 
 ### Performance

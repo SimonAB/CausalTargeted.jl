@@ -34,8 +34,8 @@ Pkg.add("CausalTargeted")
 using CausalTargeted
 ```
 
-Version **0.5.0** is registered in General (with **0.5.2** on the `main` tip,
-pending General registration). It adds one-level hierarchical Bayesian
+Version **0.5.0** is registered in General (with **0.5.3** prepared on the `main`
+tip, pending General registration). It adds one-level hierarchical Bayesian
 Gaussian, logistic, count (`:poisson`, `:nb2`), and two-part hurdle models,
 optional `CausalTargetedPSISExt` (`correction = :psis`), and `endpoint_mc_bounds`.
 See [CHANGELOG.md](CHANGELOG.md) for changes and
