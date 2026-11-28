@@ -68,56 +68,79 @@ function _fit_learner(::Val{:logistic}, X::Matrix{Float64}, y::Vector{Float64}; 
     return _fit_logistic_safe(X, y)
 end
 
+function _is_unloaded_extension_error(err)
+    err isa ErrorException || return false
+    return occursin("is not loaded", err.msg) || occursin("is not available", err.msg)
+end
+
 function _fit_learner(::Val{:mlj_logistic}, X::Matrix{Float64}, y::Vector{Float64}; family = :gaussian)
     family == :binomial || return (:mean, _safe_mean(y))
+    _mlj_ext() === nothing && return (:mlj_logistic, _fit_mlj_logistic(X, y))
     try
         return (:mlj_logistic, _fit_mlj_logistic(X, y))
-    catch
+    catch err
+        _is_unloaded_extension_error(err) && rethrow()
+        @debug "MLJ logistic fit failed; falling back to safe logistic GLM" learner = :mlj_logistic exception = err
         return _fit_logistic_safe(X, y)
     end
 end
 
 function _fit_learner(::Val{:mlj_mlp}, X::Matrix{Float64}, y::Vector{Float64}; family = :gaussian)
     family == :binomial && return (:mean, _safe_mean(y))
+    _mljflux_ext() === nothing && return (:mlj_mlp, _fit_mlj_mlp(X, y))
     try
         return (:mlj_mlp, _fit_mlj_mlp(X, y))
-    catch
+    catch err
+        _is_unloaded_extension_error(err) && rethrow()
+        @debug "MLJFlux MLP fit failed; falling back to mean" learner = :mlj_mlp exception = err
         return (:mean, _safe_mean(y))
     end
 end
 
 function _fit_learner(::Val{:mlj_nn_binary}, X::Matrix{Float64}, y::Vector{Float64}; family = :gaussian)
     family == :binomial || return (:mean, _safe_mean(y))
+    _mljflux_ext() === nothing && return (:mlj_nn_binary, _fit_mlj_nn_binary(X, y))
     try
         return (:mlj_nn_binary, _fit_mlj_nn_binary(X, y))
-    catch
+    catch err
+        _is_unloaded_extension_error(err) && rethrow()
+        @debug "MLJFlux binary NN fit failed; falling back to safe logistic GLM" learner = :mlj_nn_binary exception = err
         return _fit_logistic_safe(X, y)
     end
 end
 
 function _fit_learner(::Val{:mlj_ridge}, X::Matrix{Float64}, y::Vector{Float64}; family = :gaussian)
     family == :binomial && return (:mean, _safe_mean(y))
+    _mlj_ext() === nothing && return (:mlj_ridge, _fit_mlj_regressor(:mlj_ridge, X, y))
     try
         return (:mlj_ridge, _fit_mlj_regressor(:mlj_ridge, X, y))
-    catch
+    catch err
+        _is_unloaded_extension_error(err) && rethrow()
+        @debug "MLJ ridge fit failed; falling back to mean" learner = :mlj_ridge exception = err
         return (:mean, _safe_mean(y))
     end
 end
 
 function _fit_learner(::Val{:mlj_lasso}, X::Matrix{Float64}, y::Vector{Float64}; family = :gaussian)
     family == :binomial && return (:mean, _safe_mean(y))
+    _mlj_ext() === nothing && return (:mlj_lasso, _fit_mlj_regressor(:mlj_lasso, X, y))
     try
         return (:mlj_lasso, _fit_mlj_regressor(:mlj_lasso, X, y))
-    catch
+    catch err
+        _is_unloaded_extension_error(err) && rethrow()
+        @debug "MLJ lasso fit failed; falling back to mean" learner = :mlj_lasso exception = err
         return (:mean, _safe_mean(y))
     end
 end
 
 function _fit_learner(::Val{:mlj_elasticnet}, X::Matrix{Float64}, y::Vector{Float64}; family = :gaussian)
     family == :binomial && return (:mean, _safe_mean(y))
+    _mlj_ext() === nothing && return (:mlj_elasticnet, _fit_mlj_regressor(:mlj_elasticnet, X, y))
     try
         return (:mlj_elasticnet, _fit_mlj_regressor(:mlj_elasticnet, X, y))
-    catch
+    catch err
+        _is_unloaded_extension_error(err) && rethrow()
+        @debug "MLJ elastic-net fit failed; falling back to mean" learner = :mlj_elasticnet exception = err
         return (:mean, _safe_mean(y))
     end
 end
@@ -183,27 +206,36 @@ end
 
 function _fit_learner(::Val{:glmnet}, X::Matrix{Float64}, y::Vector{Float64}; family = :gaussian)
     family == :binomial && return (:mean, _safe_mean(y))
+    _mlj_ext() === nothing && return (:glmnet, _fit_mlj_regressor(:mlj_elasticnet, X, y))
     try
         return (:glmnet, _fit_mlj_regressor(:mlj_elasticnet, X, y))
-    catch
+    catch err
+        _is_unloaded_extension_error(err) && rethrow()
+        @debug "MLJ elastic-net (:glmnet) fit failed; falling back to mean" learner = :glmnet exception = err
         return (:mean, _safe_mean(y))
     end
 end
 
 function _fit_learner(::Val{:glmnet_lasso}, X::Matrix{Float64}, y::Vector{Float64}; family = :gaussian)
     family == :binomial && return (:mean, _safe_mean(y))
+    _mlj_ext() === nothing && return (:glmnet_lasso, _fit_mlj_regressor(:mlj_lasso, X, y))
     try
         return (:glmnet_lasso, _fit_mlj_regressor(:mlj_lasso, X, y))
-    catch
+    catch err
+        _is_unloaded_extension_error(err) && rethrow()
+        @debug "MLJ lasso (:glmnet_lasso) fit failed; falling back to mean" learner = :glmnet_lasso exception = err
         return (:mean, _safe_mean(y))
     end
 end
 
 function _fit_learner(::Val{:glmnet_ridge}, X::Matrix{Float64}, y::Vector{Float64}; family = :gaussian)
     family == :binomial && return (:mean, _safe_mean(y))
+    _mlj_ext() === nothing && return (:glmnet_ridge, _fit_mlj_regressor(:mlj_ridge, X, y))
     try
         return (:glmnet_ridge, _fit_mlj_regressor(:mlj_ridge, X, y))
-    catch
+    catch err
+        _is_unloaded_extension_error(err) && rethrow()
+        @debug "MLJ ridge (:glmnet_ridge) fit failed; falling back to mean" learner = :glmnet_ridge exception = err
         return (:mean, _safe_mean(y))
     end
 end

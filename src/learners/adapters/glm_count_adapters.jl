@@ -5,7 +5,8 @@
 function _fit_glm_safe(X::Matrix{Float64}, y::Vector{Float64})
     try
         return (:glm, lm(X, y))
-    catch
+    catch err
+        @debug "Gaussian GLM fit failed; falling back to mean" exception = err
         return (:mean, _safe_mean(y))
     end
 end
@@ -20,7 +21,8 @@ function _fit_logistic_safe(X::Matrix{Float64}, y::Vector{Float64})
     yb = clamp.(Float64.(y), 0.0, 1.0)
     try
         return (:logistic, glm(X, yb, Binomial(), LogitLink()))
-    catch
+    catch err
+        @debug "Logistic GLM fit failed; falling back to clamped mean" exception = err
         μ = clamp(_safe_mean(yb), 1e-3, 1 - 1e-3)
         return (:mean, μ)
     end
@@ -49,7 +51,8 @@ function _fit_poisson_safe(X::Matrix{Float64}, y::Vector{Float64})
     yc = max.(Float64.(y), 0.0)
     try
         return (:poisson, glm(X, yc, Poisson(), LogLink()))
-    catch
+    catch err
+        @debug "Poisson GLM fit failed; falling back to count mean" exception = err
         return (:mean, _safe_mean_count(yc))
     end
 end
@@ -84,7 +87,8 @@ function _profile_nb_theta(
                 best_model = m
                 best_θ = θ
             end
-        catch
+        catch err
+            @debug "Negative Binomial GLM fit failed at candidate θ" θ = θ exception = err
         end
     end
     best_model === nothing && return _fit_poisson_safe(X, y)
@@ -101,7 +105,8 @@ function _fit_negbin_safe(
         try
             m = glm(X, yc, NegativeBinomial(Float64(θ)), LogLink())
             return (:negbin, (model = m, θ = Float64(θ)))
-        catch
+        catch err
+            @debug "Negative Binomial GLM fit failed at fixed θ; falling back to count mean" θ = θ exception = err
             return (:mean, _safe_mean_count(yc))
         end
     end
@@ -120,7 +125,8 @@ function _fit_zeroinflated_nb_safe(X::Matrix{Float64}, y::Vector{Float64})
     pi_model = try
         m = glm(X, z, Binomial(), LogitLink())
         (:logistic, m)
-    catch
+    catch err
+        @debug "Zero-inflated NB logistic inflation fit failed; falling back to zero-rate mean" exception = err
         (:mean, _safe_mean(z))
     end
     nb_model = _fit_negbin_safe(X, yc)

@@ -155,3 +155,37 @@ simulate_categorical_treatment_mtp
 simulate_sequential_factor_mtp
 simulate_repeated_outcome_ate
 ```
+
+## Internal mediation SPI
+
+`CausalTargeted.MediationSPI` is an unexported internal submodule that
+formalises the semver-tracked helper contract consumed by `CausalMediation.jl`.
+End users do not need to call these primitives directly.
+
+```@docs
+CausalTargeted.MediationSPI
+CausalTargeted.MediationSPI.counterfactual_frame
+CausalTargeted.MediationSPI.covariate_matrix
+CausalTargeted.MediationSPI.factorise_treatment
+CausalTargeted.MediationSPI.gaussian_density
+CausalTargeted.MediationSPI.mtp_clever_covariate_gaussian
+CausalTargeted.MediationSPI.mtp_clever_covariate_clamp_aware
+CausalTargeted.MediationSPI.fit_discrete_density_ratio
+CausalTargeted.MediationSPI.ratio_from_discrete_classifier
+CausalTargeted.MediationSPI.parallel_delta_jobs
+CausalTargeted.MediationSPI.rng_base_seed
+CausalTargeted.MediationSPI.job_rng
+CausalTargeted.MediationSPI.FrozenAffineDesignTransform
+CausalTargeted.MediationSPI.detect_intercept_column
+CausalTargeted.MediationSPI.freeze_affine_transform
+CausalTargeted.MediationSPI.apply_affine_transform
+CausalTargeted.MediationSPI.transform_prior
+CausalTargeted.MediationSPI.cluster_sufficient_stats
+CausalTargeted.MediationSPI.structured_vi_hierarchical_gaussian
+CausalTargeted.MediationSPI.untransform_block_state
+CausalTargeted.MediationSPI.cluster_log_importance_ratios
+CausalTargeted.MediationSPI.psis_weighted_summary
+CausalTargeted.MediationSPI.simulate_mediation
+CausalTargeted.MediationSPI.simulate_continuous_mtp_mediation
+CausalTargeted.MediationSPI.simulate_intermediate_confounding_mediation
+```

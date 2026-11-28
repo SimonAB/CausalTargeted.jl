@@ -107,9 +107,10 @@ include("planning/estimation_plan_bridge.jl")
 include("lmtp/bootstrap_lmtp.jl")
 include("lmtp/lmtp_contrast.jl")
 
-# Synthetic recovery, compatibility façades, plotting & mixed-model bridges
+# Synthetic recovery, compatibility façades, SPI, plotting & mixed-model bridges
 include("synthetic/synthetic_recovery.jl")
 include("planning/mediation_compat.jl")
+include("planning/mediation_spi.jl")
 include("diagnostics/mtp_plotting.jl")
 include("diagnostics/hurdle_ci_tests.jl")
 include("gcomp/mixedmodels.jl")

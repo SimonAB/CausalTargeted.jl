@@ -19,6 +19,7 @@
 - Domain transport weights (`domain_transport_weights`); policy choice (`choose_policy`)
 - Synthetic DGPs for **package** tests
 - Soft façades for mediation APIs (implementation in **CausalMediation.jl**)
+- Internal **`CausalTargeted.MediationSPI`** submodule (not exported at top level): semver-tracked low-level contract for `CausalMediation.jl` (design/factor helpers, density-ratio and clever-covariate primitives, parallel RNG helpers, hierarchical Gaussian VI/PSIS internals, and mediation synthetic DGPs)
 - Optional Makie MTP effect-curve plotting (`plot_mtp_curve` / `mtp_curve!` via `CausalTargetedMakieExt`); visualises already-estimated grids, does not estimate
 - **Cluster-aware estimation:** `cluster=` on `run_repeated_outcome_msm` /
   `run_parametric_repeated_msm` for cluster-robust IF sandwich; consume

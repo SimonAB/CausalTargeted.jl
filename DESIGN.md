@@ -77,6 +77,7 @@ CausalTargeted **consumes** identification; it does not redefine backdoor criter
 - **`execute_estimand`** dispatches on estimand type; lower-level **`run_lmtp_grid`** / **`run_mediation_grid`** remain available for custom workflows.
 - **`MTPPlan`** and **`summarise_plan`** support dry-run cost estimation before fitting.
 - Targeting diagnostics (`tmle_score_diagnostics`, `optimise_tmle_fluctuation`) are opt-in helpers, not hidden inside every fit.
+- **`CausalTargeted.MediationSPI`** (unexported internal submodule) formalises the low-level helper contract consumed by `CausalMediation.jl` (density ratios, design transforms, RNG grid helpers, hierarchical Gaussian VI, and synthetic mediation DGPs). Its symbols are semver-tracked across `CausalTargeted` minor releases so `CausalMediation.jl` does not depend on private `_*` internals.
 
 ### Literature
 

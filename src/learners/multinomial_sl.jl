@@ -16,7 +16,8 @@ function _multinomial_levels(y::AbstractVector; levels = nothing)
     isempty(observed) && throw(ArgumentError("multinomial outcome is empty"))
     try
         return sort(observed)
-    catch
+    catch err
+        @debug "Multinomial outcome levels are not sortable; preserving observed order" exception = err
         return observed
     end
 end
@@ -106,7 +107,9 @@ function _fit_multinomial_learner(
             try
                 m = _fit_learner(name, X, Y[:, 2]; family = :binomial)
                 return (:multinomial_binomial_wrapped, m)
-            catch
+            catch err
+                _is_unloaded_extension_error(err) && rethrow()
+                @debug "Multinomial binomial-wrapped learner fit failed; falling back to class frequencies" learner = name exception = err
                 return (:multinomial_mean, _class_frequencies(Y))
             end
         end
@@ -114,7 +117,9 @@ function _fit_multinomial_learner(
         for k in 1:K
             try
                 models[k] = _fit_learner(name, X, Y[:, k]; family = :binomial)
-            catch
+            catch err
+                _is_unloaded_extension_error(err) && rethrow()
+                @debug "Multinomial one-vs-rest learner fit failed; falling back to class frequencies" learner = name class = k exception = err
                 return (:multinomial_mean, _class_frequencies(Y))
             end
         end

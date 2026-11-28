@@ -11,10 +11,10 @@ CausalTargeted brings together established methods and recent advances in causal
 CausalTargeted implements cross-fitted targeted estimators for continuous and
 longitudinal exposures: longitudinal modified treatment policies (LMTP),
 point-treatment repeated-outcome profiles with joint covariance, positivity
-diagnostics, nested Monte Carlo stability checks, and omitted-confounder
-sensitivity. The current development tip also provides parametric regression
-standardisation. Interventional mediation (TE / NDE / NIE under MTP) is provided
-by the companion CausalMediation package.
+diagnostics, nested Monte Carlo stability checks, omitted-confounder
+sensitivity, and parametric regression standardisation. Interventional
+mediation (TE / NDE / NIE under MTP) is provided by the companion
+CausalMediation package.
 Defaults favour small-to-moderate sample sizes. Identification is delegated to
 [CausalDynamics.jl](https://github.com/SimonAB/CausalDynamics.jl).
 
@@ -34,10 +34,11 @@ Pkg.add("CausalTargeted")
 using CausalTargeted
 ```
 
-Version **0.4.2** is registered in General. It raises the default Bayesian
-logistic iteration budget and strengthens independent posterior-reference
-validation, including a prior-only reference normalisation repair. See
-[CHANGELOG.md](CHANGELOG.md) for changes and
+Version **0.5.0** is registered in General (with **0.5.2** on the `main` tip,
+pending General registration). It adds one-level hierarchical Bayesian
+Gaussian, logistic, count (`:poisson`, `:nb2`), and two-part hurdle models,
+optional `CausalTargetedPSISExt` (`correction = :psis`), and `endpoint_mc_bounds`.
+See [CHANGELOG.md](CHANGELOG.md) for changes and
 [REGISTRATION.md](REGISTRATION.md) for the registered source and release tag.
 
 Development tip of `main`:
@@ -92,9 +93,8 @@ res = run_repeated_outcome_msm(
 c = msm_contrast(res, 3, 2)
 ```
 
-The parametric regression standardisation API below is in the development tip.
-Fit an outcome model once and
-standardise predictions over a target population under two treatment values:
+Fit an outcome model once and standardise predictions over a target population
+under two treatment values:
 
 ```julia
 using CausalTargeted, DataFrames, StatsModels
@@ -117,7 +117,7 @@ and approximate fixed-cohort risk contrasts, retaining raw and linear-response
 covariance separately. See the [logistic guide](docs/src/bayesian_logistic.md)
 for convergence checks, uncertainty gates and approximation assumptions.
 
-The development version also provides exact conjugate Gaussian Bayesian
+CausalTargeted also provides exact conjugate Gaussian Bayesian
 g-computation, fixed-cohort policy contrasts with joint Student-t uncertainty,
 and a posterior-mean Gaussian Super Learner candidate. Priors are explicit;
 credible intervals and existing EIF inference have separate contracts. See the

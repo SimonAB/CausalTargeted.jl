@@ -1,6 +1,6 @@
 {
     "title": "CausalTargeted.jl",
-    "description": "Cross-fitted targeted inference for longitudinal modified treatment policies (LMTP) and interventional mediation in Julia.",
+    "description": "Cross-fitted targeted inference for longitudinal modified treatment policies (LMTP) in Julia.",
     "upload_type": "software",
     "creators": [
         {
@@ -23,7 +23,6 @@
         "causal inference",
         "LMTP",
         "targeted learning",
-        "mediation",
         "modified treatment policies"
     ]
 }

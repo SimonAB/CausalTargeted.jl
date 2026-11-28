@@ -48,7 +48,7 @@ Uses clamp-aware hybrid targeting: when many observations hit clamp bounds,
 the TMLE fluctuation is down-weighted toward g-computation.
 
 Defaults:
-- `density_ratio = :gaussian` (stable at sheep *n*; use `:hybrid` / `:classification` for large *n*)
+- `density_ratio = :gaussian` (stable at small-to-moderate *n*; use `:hybrid` / `:classification` for large *n*)
 - `cv_trunc = false` (prespecified `trunc`; opt-in variance heuristic is not cross-validation)
 - `estimator = :tmle` (score-solving; pass `:sdr` / `:eif` / `:itmle` as needed)
 - `epochs = 1` (do not inherit mediation-grid `epochs=30`)

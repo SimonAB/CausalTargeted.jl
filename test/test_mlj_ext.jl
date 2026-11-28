@@ -34,3 +34,39 @@
         @test length(predb) == 60
         @test all(isfinite, predb)
     end
+
+    @testset "Unloaded MLJ and MLJFlux learners throw loudly" begin
+        code = """
+        using CausalTargeted, StableRNGs
+        @assert Base.get_extension(CausalTargeted, :CausalTargetedMLJExt) === nothing
+        @assert Base.get_extension(CausalTargeted, :CausalTargetedMLJFluxExt) === nothing
+        rng = StableRNG(71)
+        X = hcat(ones(30), randn(rng, 30, 2))
+        y = 0.5 .+ X[:, 2] .+ 0.1 .* randn(rng, 30)
+        yb = Float64.(X[:, 2] .> 0.0)
+        for lrn in (:mlj_ridge, :mlj_lasso, :mlj_elasticnet, :glmnet, :glmnet_lasso, :glmnet_ridge, :mlj_mlp)
+            caught = try
+                fit_super_learner(X, y; learners = (lrn,), family = :gaussian, folds = 2, rng = StableRNG(1))
+                nothing
+            catch err
+                err
+            end
+            @assert caught isa ErrorException "Expected ErrorException for \$lrn, got \$(typeof(caught))"
+            msg = sprint(showerror, caught)
+            @assert occursin("is not loaded", msg) || occursin("is not available", msg) "Unexpected message for \$lrn: \$msg"
+        end
+        for lrn in (:mlj_logistic, :mlj_nn_binary)
+            caught = try
+                fit_super_learner(X, yb; learners = (lrn,), family = :binomial, folds = 2, rng = StableRNG(1))
+                nothing
+            catch err
+                err
+            end
+            @assert caught isa ErrorException "Expected ErrorException for \$lrn, got \$(typeof(caught))"
+            msg = sprint(showerror, caught)
+            @assert occursin("is not loaded", msg) || occursin("is not available", msg) "Unexpected message for \$lrn: \$msg"
+        end
+        """
+        command = `$(Base.julia_cmd()) --project=$(dirname(Base.active_project())) --threads=auto -e $code`
+        @test success(pipeline(command; stdout = devnull))
+    end

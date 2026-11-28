@@ -1,7 +1,6 @@
 ## Registration status
 
-Version **0.5.2** is prepared locally on `main` (pending push and General
-registration). It delivers performance and TTFX improvements (Gram-matrix NNLS,
+Version **0.5.2** is pushed to `origin/main` (pending General registration). It delivers performance and TTFX improvements (Gram-matrix NNLS,
 weighted GLM Armijo guard and zero-`Core.Box` closures, `δ`-invariant
 exponential-tilt grid caching with `compute_bootstrap = false`, precomputed
 `LMTPFoldCache` nuisances, zero-allocation `multiplier_simultaneous_critical`,
@@ -58,7 +57,7 @@ Optional weakdep: [CausalMediation.jl](https://github.com/SimonAB/CausalMediatio
 
 | Version | Status |
 |---------|--------|
-| **0.5.2** | Prepared locally on `main` (pending push and General registration) |
+| **0.5.2** | Pushed to `origin/main` (pending General registration) |
 | **0.5.1** | On `main` (`e258b94`; superseded on General by **0.5.2**) |
 | **0.5.0** | On General ([#177025](https://github.com/JuliaRegistries/General/pull/177025), merged 2026-11-20), tagged [`v0.5.0`](https://github.com/SimonAB/CausalTargeted.jl/releases/tag/v0.5.0) |
 | **0.4.2** | On General ([#176144](https://github.com/JuliaRegistries/General/pull/176144), merged 2026-11-13); tagged `v0.4.2` |

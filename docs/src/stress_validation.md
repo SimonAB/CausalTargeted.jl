@@ -288,11 +288,10 @@ Key findings:
   overdispersion in Stage 1 before tilt weighting reduces RMSE compared with `:direct` in 15
   of 16 `(n, overlap, δ)` benchmark cells.
 
-To reproduce locally from the repository root:
+To reproduce locally from the package root:
 
 ```bash
-julia --project=packages/CausalTargeted.jl --threads=auto \
-    packages/CausalTargeted.jl/dev/exponential_tilt_coverage.jl 400
+julia --project=. --threads=auto dev/exponential_tilt_coverage.jl 400
 ```
 
 ## Deep SCM estimation stress
