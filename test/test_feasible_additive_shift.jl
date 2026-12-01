@@ -145,7 +145,7 @@ end
     report = screen_feasible_additive_shifts(data, :A; baseline = [:W], policy,
         deltas = [-2.0, 2.0], min_fraction_shifted = 0.0, min_relative_ess = 0.0,
         folds = 3, learners_trt = (:glm,), rng = StableRNG(71))
-    estimation_data = transform(data, :A => copy => :Y)
+    estimation_data = DataFrames.transform(data, :A => copy => :Y)
     cache = build_lmtp_fold_cache(estimation_data, :A, :Y, [:W], 3, StableRNG(71);
         learners_outcome = (:mean,), learners_trt = (:glm,), weight_truncation = false)
     for row in eachrow(report)
