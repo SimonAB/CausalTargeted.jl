@@ -106,3 +106,66 @@ using Distributions: Normal, pdf
         deltas = [2.0], positivity = true,
         stratify_by = nothing, simultaneous = false, parallel = false)
 end
+
+@testset "Feasible additive shift screening" begin
+    policy = feasible_additive_shift_policy(0.0, 4.0; sd_scale = 0.5)
+    data = DataFrame(A = [1.0, 1.5, 2.5, 3.0])
+    deltas = [4.0, -4.0, 0.0, 1.0, -1.0, 2.0, -2.0]
+    screen(data, policy, deltas; min_fraction_shifted, min_relative_ess) =
+        screen_feasible_additive_shifts(data, :A; baseline = Symbol[], policy, deltas,
+            min_fraction_shifted, min_relative_ess, folds = 2, learners_trt = (:mean,))
+
+    report = screen(data, policy, deltas; min_fraction_shifted = 0.5, min_relative_ess = 0.0)
+    @test report.delta == deltas
+    @test report.effective_shift == [1.0, -1.0, 0.0, 0.5, -0.5, 1.0, -1.0]
+    @test report.fraction_shifted == [0.5, 0.5, 0.0, 1.0, 1.0, 1.0, 1.0]
+    @test report.eligible == [true, true, false, true, true, true, true]
+    @test report.delta[report.selected] == [2.0, -2.0]
+    @test metadata(report, "direction_status") == (increase = :selected, decrease = :selected)
+    @test report.ess[3] == nrow(data)
+    @test report.relative_ess[3] == 1.0
+
+    cutoff = first(report.relative_ess)
+    at_cutoff = screen(data, policy, [4.0]; min_fraction_shifted = 0.5, min_relative_ess = cutoff)
+    @test only(at_cutoff.eligible) && only(at_cutoff.selected)
+    @test metadata(at_cutoff, "direction_status") ==
+        (increase = :selected, decrease = :no_eligible_candidate)
+    above_cutoff = screen(data, policy, [4.0];
+        min_fraction_shifted = 0.5, min_relative_ess = nextfloat(cutoff))
+    @test !only(above_cutoff.eligible) && !only(above_cutoff.selected)
+    @test metadata(above_cutoff, "direction_status") ==
+        (increase = :no_eligible_candidate, decrease = :no_eligible_candidate)
+    zero = screen(data, policy, [0.0]; min_fraction_shifted = 0.0, min_relative_ess = 1.0)
+    @test only(zero.eligible) && !only(zero.selected)
+
+    # Unequal fold sizes and covariate-dependent means exercise pooling at observed A and W.
+    data = DataFrame(A = [-2.5, -1.75, -0.75, 0.0, 0.75, 1.75, 2.5],
+        W = [-1.0, 1.0, -0.5, 0.25, 0.5, -1.0, 1.0])
+    policy = feasible_additive_shift_policy(-2.0, 2.0; sd_scale = 0.5)
+    report = screen_feasible_additive_shifts(data, :A; baseline = [:W], policy,
+        deltas = [-2.0, 2.0], min_fraction_shifted = 0.0, min_relative_ess = 0.0,
+        folds = 3, learners_trt = (:glm,), rng = StableRNG(71))
+    estimation_data = DataFrames.transform(data, :A => copy => :Y)
+    cache = build_lmtp_fold_cache(estimation_data, :A, :Y, [:W], 3, StableRNG(71);
+        learners_outcome = (:mean,), learners_trt = (:glm,), weight_truncation = false)
+    for row in eachrow(report)
+        shifted = apply_policy_values(data.A, row.delta, policy)
+        components = lmtp_components_from_cache(cache, shifted, data.A;
+            policy, policy_delta = row.delta, weight_truncation = false)
+        weights = components.H1
+        @test any(iszero, weights)
+        @test maximum(weights) > 1.0
+        @test row.ess ≈ sum(weights)^2 / sum(abs2, weights)
+        @test row.relative_ess ≈ row.ess / nrow(data)
+    end
+
+    # Undefined ESS for all-zero weights and unrepresentable uncapped ratios.
+    data = DataFrame(A = fill(0.125, 4))
+    policy = feasible_additive_shift_policy(0.0, 1.0; sd_scale = 1.0)
+    report = screen(data, policy, [0.25, 0.0625, 0.0];
+        min_fraction_shifted = 0.0, min_relative_ess = 0.0)
+    @test all(isnan, report.ess[1:2])
+    @test report.eligible == [false, false, true]
+    @test report.ess[3] == nrow(data)
+    @test !any(report.selected)
+end

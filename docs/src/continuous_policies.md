@@ -104,6 +104,36 @@ s/2)/\sigma^2\big)``. When ``\sigma`` is small relative to ``|s|`` (weak
 conditional overlap), this ratio still grows rapidly in the conditional tails
 even though ``[L, U]`` is respected marginally.
 
+#### Screening shifts before fitting an outcome model
+
+Use [`screen_feasible_additive_shifts`](@ref) to compare shifts using exposure
+and adjustment columns alone. The diagnostic pools the uncapped,
+cross-fitted ratios at the observed exposures and covariates and computes
+ESS as ``(\sum_i H_i)^2 / \sum_i H_i^2``. Relative ESS divides this by the
+number of observations. ESS describes weight concentration and helps assess
+conditional overlap under the fitted exposure model.
+
+```julia
+using CausalTargeted, DataFrames, StableRNGs
+
+rng = StableRNG(42)
+w = randn(rng, 400)
+data = DataFrame(W = w, A = 0.6 .* w .+ 0.8 .* randn(rng, 400))
+policy = feasible_additive_shift_policy(-1.85, 1.70; sd_scale = 1.0)
+
+report = screen_feasible_additive_shifts(data, :A; baseline = [:W], policy,
+    deltas = -1.0:0.05:1.0, min_fraction_shifted = 0.75, min_relative_ess = 2 / 3)
+report[report.selected, :]
+metadata(report, "direction_status")
+```
+
+The 0.05 SD spacing, 75% minimum shifted and two-thirds minimum relative ESS
+are example settings. The screen chooses the shift with the largest absolute
+achieved mean separately for increases and decreases among candidates that
+meet both minima. If you use the screen to choose a policy from the data,
+accounting for that choice in subsequent effect inference is a separate
+question from inference for a prespecified policy.
+
 ### Smooth bounded logit shift
 
 `smooth_bounded_logit_shift_policy(L, U)` transforms exposures strictly inside

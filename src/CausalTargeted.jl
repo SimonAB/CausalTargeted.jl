@@ -214,6 +214,7 @@ export domain_transport_weights, transport_weighted_mean
 export tmle_score_diagnostics, tmle_fluctuation_objective, optimise_tmle_fluctuation
 export diagnostics_dict
 export positivity_report, positivity_markdown, attach_positivity_summary!
+export screen_feasible_additive_shifts
 export MissingDataResult, complete_numeric_column
 export impute_covariates_mean!, ipcw_weights, handle_missing_data, weighted_influence_summary
 export attach_missingness_metadata!, missingness_metadata, with_missingness

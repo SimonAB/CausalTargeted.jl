@@ -51,6 +51,7 @@ transport_weighted_mean
 
 ```@docs
 positivity_report
+screen_feasible_additive_shifts
 positivity_markdown
 attach_positivity_summary!
 tipping_point_bias
