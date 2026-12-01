@@ -111,13 +111,16 @@ function screen_feasible_additive_shifts(
     n = nrow(data)
     2 <= folds <= n || throw(ArgumentError("folds must be between 2 and the number of rows"))
     n - cld(n, folds) >= 2 || throw(ArgumentError("each fold needs at least two training rows"))
-    _validate_requested_columns(data, [trt])
+    adjust = filter(!=(trt), unique(baseline))
+    _validate_requested_columns(data, vcat([trt], adjust))
     exposure = data[!, trt]
-    all(x -> x isa Real && isfinite(Float64(x)), exposure) ||
+    all(x -> x isa Real && !(x isa Bool) && isfinite(Float64(x)), exposure) ||
         throw(ArgumentError("exposure :$trt must contain finite numeric values"))
     a = collect(Float64, exposure)
-    adjust = filter(!=(trt), unique(baseline))
-    model = fit_exposure_density(data, trt, adjust, folds, rng; learners = learners_trt)
+    model = fit_exposure_density(
+        data, trt, adjust, folds, rng;
+        learners = learners_trt, treatment_values = a,
+    )
     fold_predictions = map(model.fold_models, model.fold_test_idx) do fit, test_idx
         train_idx = _complement_indices(n, test_idx)
         μ_train = predict_super_learner(fit, model.W[train_idx, :])

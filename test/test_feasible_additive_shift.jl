@@ -168,4 +168,15 @@ end
     @test report.eligible == [false, false, true]
     @test report.ess[3] == nrow(data)
     @test !any(report.selected)
+
+    # Reject boolean exposures and missing baseline columns up front.
+    bool_data = DataFrame(A = [true, false, true, false], W = [0.0, 1.0, 0.0, 1.0])
+    @test_throws ArgumentError screen_feasible_additive_shifts(
+        bool_data, :A; baseline = [:W], policy, deltas = [0.5],
+        min_fraction_shifted = 0.0, min_relative_ess = 0.0, folds = 2, learners_trt = (:mean,),
+    )
+    @test_throws ArgumentError screen_feasible_additive_shifts(
+        data, :A; baseline = [:missing_col], policy, deltas = [0.5],
+        min_fraction_shifted = 0.0, min_relative_ess = 0.0, folds = 2, learners_trt = (:mean,),
+    )
 end
