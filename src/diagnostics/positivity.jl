@@ -69,6 +69,104 @@ function positivity_report(
 end
 
 """
+    screen_feasible_additive_shifts(data, trt; baseline, policy, deltas,
+        min_fraction_shifted, min_relative_ess, folds, learners_trt, rng) -> DataFrame
+
+Screen a grid of nominal shifts (`delta`, in fixed SD units) for a
+`FeasibleAdditiveShiftPolicy`. Supply complete exposure and adjustment columns,
+with `baseline = Symbol[]` for an intercept-only exposure model. Reuse one
+exposure model per fold and pool uncapped Gaussian density ratios evaluated at
+the original held-out exposures and covariates.
+
+Rows follow the supplied grid and report `effective_shift` (signed mean change
+on the exposure scale), `fraction_shifted`, `ess`, `relative_ess = ess / n`,
+`eligible` and `selected`. Both minima are inclusive and must lie in `[0, 1]`.
+If the ratios are unrepresentable or all zero, ESS is `NaN` and the shift is
+ineligible. In each direction, select the eligible shift with the largest
+absolute mean change, breaking ties by the smaller absolute `delta`. Zero
+shifts are never selected. Read `metadata(report, "direction_status")` for the
+`increase` and `decrease` statuses (`:selected` or `:no_eligible_candidate`).
+
+ESS measures weight concentration as an overlap diagnostic. Choosing a policy
+from the data raises a separate inference question from estimating the effect
+of a prespecified policy.
+"""
+function screen_feasible_additive_shifts(
+    data::DataFrame,
+    trt::Symbol;
+    baseline::Vector{Symbol},
+    policy::FeasibleAdditiveShiftPolicy,
+    deltas,
+    min_fraction_shifted::Real,
+    min_relative_ess::Real,
+    folds::Int = mtp_settings().folds,
+    learners_trt = DEFAULT_SL_LEARNERS,
+    rng::AbstractRNG = StableRNG(42),
+)
+    0 <= min_fraction_shifted <= 1 || throw(ArgumentError("min_fraction_shifted must lie in [0, 1]"))
+    0 <= min_relative_ess <= 1 || throw(ArgumentError("min_relative_ess must lie in [0, 1]"))
+    grid = collect(Float64, deltas)
+    isempty(grid) && throw(ArgumentError("deltas must contain at least one candidate"))
+    steps = _policy_requested_shift.(Ref(policy), grid)
+    n = nrow(data)
+    2 <= folds <= n || throw(ArgumentError("folds must be between 2 and the number of rows"))
+    n - cld(n, folds) >= 2 || throw(ArgumentError("each fold needs at least two training rows"))
+    _validate_requested_columns(data, [trt])
+    exposure = data[!, trt]
+    all(x -> x isa Real && isfinite(Float64(x)), exposure) ||
+        throw(ArgumentError("exposure :$trt must contain finite numeric values"))
+    a = collect(Float64, exposure)
+    adjust = filter(!=(trt), unique(baseline))
+    model = fit_exposure_density(data, trt, adjust, folds, rng; learners = learners_trt)
+    fold_predictions = map(model.fold_models, model.fold_test_idx) do fit, test_idx
+        train_idx = _complement_indices(n, test_idx)
+        μ_train = predict_super_learner(fit, model.W[train_idx, :])
+        μ_test = predict_super_learner(fit, model.W[test_idx, :])
+        σ = robust_residual_sd(a[train_idx] .- μ_train)
+        return (; test_idx, a_test = view(a, test_idx), μ_test, σ)
+    end
+
+    weights = Vector{Float64}(undef, n)
+    rows = map(grid, steps) do delta, step
+        changes = apply_policy_values(a, delta, policy) .- a
+        effective_shift = mean(changes)
+        fraction_shifted = count(!iszero, changes) / n
+        ess = try
+            for fold in fold_predictions
+                weights[fold.test_idx] = _feasible_gaussian_ratio(
+                    fold.a_test, fold.μ_test, fold.σ, policy, step, nothing;
+                    weight_truncation = false,
+                )
+            end
+            max_weight = maximum(weights)
+            if 0 < max_weight < Inf
+                # ESS is scale invariant. Rescale the pooled weights to avoid overflow.
+                weights ./= max_weight
+                sum(weights)^2 / sum(abs2, weights)
+            else
+                NaN
+            end
+        catch err
+            err isa DomainError || rethrow()
+            NaN
+        end
+        relative_ess = ess / n
+        eligible = fraction_shifted >= min_fraction_shifted && relative_ess >= min_relative_ess
+        return (; delta, effective_shift, fraction_shifted, ess, relative_ess, eligible, selected = false)
+    end
+    report = DataFrame(rows)
+    status = map((1, -1)) do direction
+        candidates = findall(report.eligible .& (direction .* report.effective_shift .> 0))
+        isempty(candidates) && return :no_eligible_candidate
+        best = argmax(i -> (abs(report.effective_shift[i]), -abs(report.delta[i])), candidates)
+        report.selected[best] = true
+        return :selected
+    end
+    metadata!(report, "direction_status", (increase = status[1], decrease = status[2]); style = :note)
+    return report
+end
+
+"""
     positivity_markdown(report::DataFrame; title) -> String
 
 Compact markdown summary of a [`positivity_report`](@ref) table.
