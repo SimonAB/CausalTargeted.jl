@@ -112,26 +112,6 @@ function fit_covariate_schema(
     return CovariateSchema(requested, fitted_terms, _flatten_coefnames(fitted_terms))
 end
 
-function _numeric_model_column(column, covariate::Symbol, n::Int)
-    values = if column isa AbstractVector
-        reshape(column, n, 1)
-    elseif column isa AbstractMatrix
-        column
-    else
-        throw(ArgumentError(
-            "unsupported model-column representation $(typeof(column)) for covariate :$covariate",
-        ))
-    end
-    try
-        return Matrix{Float64}(values)
-    catch error
-        throw(ArgumentError(
-            "covariate :$covariate could not be converted to numeric model columns: " *
-            sprint(showerror, error),
-        ))
-    end
-end
-
 function _write_model_column!(
     dest::Matrix{Float64},
     col_offset::Int,

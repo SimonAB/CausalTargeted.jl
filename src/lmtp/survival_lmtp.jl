@@ -201,7 +201,7 @@ function run_survival_lmtp(
         Q_next = copy(Q)
         Q = zeros(n)
         for test_idx in fold_sets
-            train_idx = setdiff(1:n, test_idx)
+            train_idx = _complement_indices(n, test_idx)
             train_risk = train_idx[at_risk[train_idx]]
             test_risk = test_idx[at_risk[test_idx]]
             Q[test_idx[.!at_risk[test_idx]]] .= 0.0

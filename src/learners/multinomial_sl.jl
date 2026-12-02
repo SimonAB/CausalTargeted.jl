@@ -171,17 +171,6 @@ function _multinomial_brier(P::AbstractMatrix{<:Real}, Y::AbstractMatrix{<:Real}
     return mean(sum((P .- Y) .^ 2; dims = 2))
 end
 
-function _multinomial_nll(P::AbstractMatrix{<:Real}, Y::AbstractMatrix{<:Real})
-    loss = 0.0
-    @inbounds for i in 1:size(Y, 1)
-        for k in 1:size(Y, 2)
-            Y[i, k] == 0 && continue
-            loss -= Y[i, k] * log(max(P[i, k], 1e-12))
-        end
-    end
-    return loss / size(Y, 1)
-end
-
 """Nonnegative simplex weights minimising multinomial NLL of the mixture."""
 function _multinomial_nnloglik_weights(
     preds::Vector{Matrix{Float64}},
@@ -244,7 +233,7 @@ function _cv_multinomial_predictions(
     out = [zeros(n, size(Y, 2)) for _ in 1:L]
     fold_sets = crossfit_indices(n, folds, rng)
     for test_idx in fold_sets
-        train_idx = setdiff(1:n, test_idx)
+        train_idx = _complement_indices(n, test_idx)
         for (j, lrn) in enumerate(names)
             m = _fit_multinomial_learner(
                 lrn, X[train_idx, :], Y[train_idx, :], y_labels[train_idx], levels,

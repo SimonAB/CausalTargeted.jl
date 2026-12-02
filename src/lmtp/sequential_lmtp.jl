@@ -296,7 +296,7 @@ function _run_sequential_numeric_lmtp(
         Q_next = copy(Q)
         Q = zeros(n)
         for (fi, test_idx) in enumerate(fold_sets)
-            train_idx = setdiff(1:n, test_idx)
+            train_idx = _complement_indices(n, test_idx)
             train = data_clean[train_idx, :]
             sl = _fit_sl_outcome(
                 train, hist, Q_next[train_idx];
@@ -407,7 +407,7 @@ function _run_sequential_discrete_lmtp(
     treatment_levels = [_canonical_treatment_levels(a_nat[t], policies[t]) for t in 1:T]
 
     for test_idx in fold_sets
-        train_idx = setdiff(1:n, test_idx)
+        train_idx = _complement_indices(n, test_idx)
         train = analysis[train_idx, :]
         block = analysis[test_idx, :]
         qnext_train = copy(y[train_idx])

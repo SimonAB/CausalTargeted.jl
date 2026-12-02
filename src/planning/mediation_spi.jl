@@ -243,7 +243,15 @@ confounder (`moc`).
 simulate_intermediate_confounding_mediation(args...; kwargs...) =
     CausalTargeted.simulate_intermediate_confounding_mediation(args...; kwargs...)
 
-export counterfactual_frame, covariate_matrix, factorise_treatment
+"""
+    complement_indices(n::Int, excluded::AbstractVector{Int}) -> Vector{Int}
+
+Return the sorted complement of `excluded` in `1:n` without hash-set overhead.
+"""
+complement_indices(n::Int, excluded::AbstractVector{Int}) =
+    CausalTargeted._complement_indices(n, excluded)
+
+export counterfactual_frame, covariate_matrix, factorise_treatment, complement_indices
 export gaussian_density, mtp_clever_covariate_gaussian, mtp_clever_covariate_clamp_aware
 export fit_discrete_density_ratio, ratio_from_discrete_classifier
 export parallel_delta_jobs, rng_base_seed, job_rng

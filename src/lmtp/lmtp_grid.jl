@@ -181,16 +181,15 @@ function run_lmtp_grid(
     nat_ref = copy(a_nat)
 
     diag_exp = sparse_exposure_diagnostic(a)
-    if diag_exp.sparse && Base.get_extension(@__MODULE__, :CausalTargetedEvoTreesExt) !== nothing
-        learners_outcome = (:evotree, :mean)
-        learners_trt = (:evotree, :mean)
-    end
+    use_sparse_learners = diag_exp.sparse && Base.get_extension(@__MODULE__, :CausalTargetedEvoTreesExt) !== nothing
+    eff_learners_outcome = use_sparse_learners ? (:evotree, :mean) : learners_outcome
+    eff_learners_trt = use_sparse_learners ? (:evotree, :mean) : learners_trt
 
     all_trivial = all(d -> isapprox(d, 0; atol = 1e-12), deltas)
     fold_cache = cache_nuisances && !all_trivial && _policy_uses_fold_cache(policy) ? build_lmtp_fold_cache(
         df, trt, outcome, adjust, folds, rng;
-        learners_outcome = learners_outcome,
-        learners_trt = learners_trt,
+        learners_outcome = eff_learners_outcome,
+        learners_trt = eff_learners_trt,
         family_outcome = family_outcome,
         weight_truncation = weight_truncation,
         exposure_values = density_values,
@@ -219,25 +218,27 @@ function run_lmtp_grid(
     rows = NamedTuple[]
     stratum_ics = Dict{String, Vector{Tuple{Int, Vector{Float64}}}}()
 
-    _run_job = function(j)
-        d, stratum = jobs[j]
-        local_rng = _job_rng(base_seed, j, stratum, d)
-        _lmtp_delta_job(
-            d, stratum, df, trt, outcome, adjust, a, nat_ref, sd_a,
-            L, U, lower_q, upper_q, shift_scale, stratify_by, pooled,
-            folds, local_rng, fold_cache;
-            learners_outcome = learners_outcome,
-            learners_trt = learners_trt,
-            family_outcome = family_outcome,
-            density_ratio = density_ratio,
-            estimator = estimator,
-            trunc = trunc,
-            cv_trunc = cv_trunc,
-            epochs = epochs,
-            weight_truncation = weight_truncation,
-            policy = policy,
-            tilt_cache = tilt_caches === nothing ? nothing : get(tilt_caches, stratum, nothing),
-        )
+    _run_job = let lo = eff_learners_outcome, lt = eff_learners_trt, fc = fold_cache, tc = tilt_caches
+        function(j)
+            d, stratum = jobs[j]
+            local_rng = _job_rng(base_seed, j, stratum, d)
+            _lmtp_delta_job(
+                d, stratum, df, trt, outcome, adjust, a, nat_ref, sd_a,
+                L, U, lower_q, upper_q, shift_scale, stratify_by, pooled,
+                folds, local_rng, fc;
+                learners_outcome = lo,
+                learners_trt = lt,
+                family_outcome = family_outcome,
+                density_ratio = density_ratio,
+                estimator = estimator,
+                trunc = trunc,
+                cv_trunc = cv_trunc,
+                epochs = epochs,
+                weight_truncation = weight_truncation,
+                policy = policy,
+                tilt_cache = tc === nothing ? nothing : get(tc, stratum, nothing),
+            )
+        end
     end
 
     job_out = Vector{Tuple{

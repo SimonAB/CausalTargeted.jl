@@ -91,36 +91,43 @@ function run_did_staggered(
     never_units = unique(df[df[!, cohort] .== "never", unit])
     unit_ids = unique(df[!, unit])
     unit_index = Dict(value => i for (i, value) in enumerate(unit_ids))
-    cell_influence = Matrix{Float64}(undef, length(unit_ids), 0)
+    ψ_cols = Vector{Vector{Float64}}()
+
+    # Single-pass O(N) lookup of (unit, time) -> mean(outcome)
+    u_col = df[!, unit]
+    t_col = df[!, time]
+    y_col = df[!, outcome]
+    ut_sums = Dict{Tuple{eltype(u_col), eltype(t_col)}, Float64}()
+    ut_counts = Dict{Tuple{eltype(u_col), eltype(t_col)}, Int}()
+    for idx in eachindex(u_col)
+        key = (u_col[idx], t_col[idx])
+        ut_sums[key] = get(ut_sums, key, 0.0) + Float64(y_col[idx])
+        ut_counts[key] = get(ut_counts, key, 0) + 1
+    end
+    ut_mean(u, t) = ut_sums[(u, t)] / ut_counts[(u, t)]
 
     results = Dict{String, Any}[]
     for g in cohorts
         g_units = unique(df[df[!, cohort] .== g, unit])
+        g_set = Set(g_units)
         # Find first treatment period for this cohort
-        g_data = df[in.(df[!, unit], Ref(Set(g_units))), :]
+        g_data = df[in.(u_col, Ref(g_set)), :]
         first_treat_t = minimum(g_data[g_data[!, treatment] .== 1.0, time])
         # Pre-period: last period before treatment
         pre_t = maximum(t for t in times if t < first_treat_t)
 
+        n_g = length(g_units)
+        n_n = length(never_units)
         for t in times
             t >= first_treat_t || continue
-            # ATT(g, t) = (Ȳ_g,t - Ȳ_g,pre) - (Ȳ_never,t - Ȳ_never,pre)
-            y_g_t = mean(df[(in.(df[!, unit], Ref(Set(g_units)))) .& (df[!, time] .== t), outcome])
-            y_g_pre = mean(df[(in.(df[!, unit], Ref(Set(g_units)))) .& (df[!, time] .== pre_t), outcome])
-            y_n_t = mean(df[(in.(df[!, unit], Ref(Set(never_units)))) .& (df[!, time] .== t), outcome])
-            y_n_pre = mean(df[(in.(df[!, unit], Ref(Set(never_units)))) .& (df[!, time] .== pre_t), outcome])
-
-            att_gt = (y_g_t - y_g_pre) - (y_n_t - y_n_pre)
+            # Unit-level ΔY in O(|g_units| + |never_units|) via precomputed lookup
+            ΔY_g = [ut_mean(u, t) - ut_mean(u, pre_t) for u in g_units]
+            ΔY_n = [ut_mean(u, t) - ut_mean(u, pre_t) for u in never_units]
+            mean_g = mean(ΔY_g)
+            mean_n = mean(ΔY_n)
+            att_gt = mean_g - mean_n
 
             # Simple SE (unit-level ΔY variance)
-            n_g = length(g_units)
-            n_n = length(never_units)
-            ΔY_g = [mean(df[(df[!, unit] .== u) .& (df[!, time] .== t), outcome]) -
-                     mean(df[(df[!, unit] .== u) .& (df[!, time] .== pre_t), outcome])
-                     for u in g_units]
-            ΔY_n = [mean(df[(df[!, unit] .== u) .& (df[!, time] .== t), outcome]) -
-                     mean(df[(df[!, unit] .== u) .& (df[!, time] .== pre_t), outcome])
-                     for u in never_units]
             v_g = n_g > 1 ? var(ΔY_g) / n_g : 0.0
             v_n = n_n > 1 ? var(ΔY_n) / n_n : 0.0
             se = sqrt(v_g + v_n)
@@ -128,8 +135,6 @@ function run_did_staggered(
             # Unit-level contributions retain covariance from shared controls
             # and repeated units across cohort-time estimates.
             ψ = zeros(length(unit_ids))
-            mean_g = mean(ΔY_g)
-            mean_n = mean(ΔY_n)
             correction_g = n_g > 1 ? sqrt(n_g / (n_g - 1)) : 1.0
             correction_n = n_n > 1 ? sqrt(n_n / (n_n - 1)) : 1.0
             for (i, u) in enumerate(g_units)
@@ -138,7 +143,7 @@ function run_did_staggered(
             for (i, u) in enumerate(never_units)
                 ψ[unit_index[u]] = -correction_n * (ΔY_n[i] - mean_n) / n_n
             end
-            cell_influence = hcat(cell_influence, ψ)
+            push!(ψ_cols, ψ)
 
             push!(results, Dict{String, Any}(
                 "cohort" => g, "time" => t, "att" => att_gt, "se" => se,
@@ -147,6 +152,7 @@ function run_did_staggered(
         end
     end
 
+    cell_influence = isempty(ψ_cols) ? Matrix{Float64}(undef, length(unit_ids), 0) : reduce(hcat, ψ_cols)
     result = DataFrame(results)
     metadata!(result, "causal_targeted_did_unit_influence", (
         unit_ids = unit_ids,

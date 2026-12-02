@@ -44,7 +44,7 @@ function _gcomp_crossfit_psi(
     psi = zeros(n)
     fold_sets = crossfit_indices(n, folds, rng)
     for test_idx in fold_sets
-        train_idx = setdiff(1:n, test_idx)
+        train_idx = _complement_indices(n, test_idx)
         train = df[train_idx, :]
         test = df[test_idx, :]
         y_tr = y[train_idx]
@@ -104,7 +104,7 @@ function _gcomp_binary_onestep(df, treatment, outcome, covariates;
     truncated = 0
     propensity_metalearner = :known
     for test_idx in crossfit_indices(n, folds, rng)
-        train_idx = setdiff(1:n, test_idx)
+        train_idx = _complement_indices(n, test_idx)
         train, test = df[train_idx, :], df[test_idx, :]
         length(unique(a[train_idx])) == 2 || throw(ArgumentError(
             "a training fold lacks a treatment arm; use fewer folds or more observations",
