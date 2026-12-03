@@ -81,6 +81,116 @@ res = run_spatial_plus(
 )
 ```
 
+## Map spatial confounding on a real sampling network
+
+### Locate the sites
+
+The map uses 84 station locations in Oregon and Washington from NOAA's
+[GHCN-Daily station inventory](https://www.ncei.noaa.gov/pub/data/ghcn/daily/ghcnd-stations.txt).
+The bundled subset retains U.S. Historical Climatology Network stations
+(`HCN`) in those two states from the 2 December 2026 update of version 3.35.
+State outlines come from the U.S. Census Bureau's
+[2024 cartographic boundary files](https://www.census.gov/geographies/mapping-files/2024/geo/carto-boundary-file.html)
+at 1:20 million. Each map point marks an actual station. Exposure and outcome
+values below are generated for the tutorial. See [Menne et al. (2012)](https://doi.org/10.1175/JTECH-D-11-00103.1)
+for the station database.
+
+To run the example in Julia, place the [station CSV](assets/spatial/pnw-stations.csv)
+and [boundary CSV](assets/spatial/pnw-boundaries.csv) under `assets/spatial/`
+in your working directory. Both contain longitude and latitude in decimal degrees.
+
+```@example spatial-map
+using CausalTargeted, CSV, DataFrames, Random, StableRNGs
+
+sites = CSV.read("assets/spatial/pnw-stations.csv", DataFrame)
+boundaries = CSV.read("assets/spatial/pnw-boundaries.csv", DataFrame)
+@assert nrow(sites) == 84 == length(unique(sites.station_id))
+(stations = nrow(sites), states = sort(unique(sites.state)))
+```
+
+### Give the exposure and outcome a common spatial cause
+
+Assign a smooth surface ``U(s)`` to the station coordinates. Give both the
+exposure and outcome a dependence on this surface, and leave some exposure
+variation at nearby sites. The outcome equation sets the change in ``Y`` to
+1.5 units per one-unit intervention on ``A`` at the same site.
+
+```@example spatial-map
+rng = StableRNG(2026)
+n = nrow(sites)
+U = (sites.lon .+ 120) ./ 4 .+ 0.25 .* sinpi.((sites.lat .- 45) ./ 3)
+μ_A = 1.5 .* U
+sites.A = μ_A .+ 0.7 .* randn(rng, n)
+β = 1.5
+sites.Y = β .* sites.A .+ 2 .* U .+ 0.5 .* randn(rng, n)
+nothing # hide
+```
+
+### Compare the exposure maps
+
+The two panels use the same exposure scale. The left shows the simulated
+exposure. The right subtracts its known spatial mean ``\mu_A(s)`` so you can
+see the variation that remains. In an observational study the spatial mean
+must be estimated. The coordinates below use a local equirectangular display
+centred on 120° W, 45° N. The estimator in the next step uses the original
+longitude and latitude.
+
+```@example spatial-map
+using CairoMakie
+
+east(lon) = 111.2 * cosd(45) * (lon + 120)
+north(lat) = 111.2 * (lat - 45)
+local_exposure = sites.A .- μ_A
+limit = ceil(maximum(abs, vcat(sites.A, local_exposure)))
+fig = Figure(size = (860, 475), fontsize = 15)
+for (column, title, values) in (
+    (1, "Simulated exposure", sites.A),
+    (2, "Exposure minus its known spatial mean", local_exposure),
+)
+    ax = Axis(fig[1, column]; title, aspect = DataAspect(),
+        xlabel = "East of 120° W (km)", ylabel = column == 1 ? "North of 45° N (km)" : "",
+        xgridvisible = false, ygridvisible = false, xticks = [-300, 0, 300],
+        yticks = [-300, 0, 300])
+    hidespines!(ax, :t, :r)
+    column == 2 && hideydecorations!(ax)
+    for ring in groupby(boundaries, [:state, :ring])
+        lines!(ax, east.(ring.lon), north.(ring.lat); color = :grey65, linewidth = 1)
+    end
+    scatter!(ax, east.(sites.lon), north.(sites.lat); color = values,
+        colormap = :balance, colorrange = (-limit, limit), markersize = 9,
+        strokecolor = :grey35, strokewidth = 0.45)
+    xlims!(ax, -440, 330)
+    ylims!(ax, -370, 500)
+end
+Colorbar(fig[2, 1:2]; limits = (-limit, limit), colormap = :balance,
+    label = "Exposure units", vertical = false, width = Relative(0.55))
+fig
+```
+
+### Fit Spatial+ using longitude and latitude
+
+Estimate the effect without passing ``U`` or the known exposure mean. With
+`metric = :haversine`, supply columns in longitude, latitude order and set the
+Conley bandwidth in kilometres. The arbitrary 100 km bandwidth is held the
+same throughout this example.
+
+```@example spatial-map
+naive = (hcat(ones(n), sites.A) \ sites.Y)[2]
+fit = run_spatial_plus(sites, :A, :Y, [:lon, :lat];
+    metric = :haversine, hac_bandwidth = 100, rng = StableRNG(7))
+@assert all(isfinite, (naive, fit.estimate, fit.se))
+(truth = β, naive = round(naive; digits = 2),
+    spatial_plus = round(fit.estimate; digits = 2), hac_se = round(fit.se; digits = 2),
+    overlap = fit.diagnostics.spatial_overlap_status)
+```
+
+Compare the two slopes with the known value of 1.5. The naive regression mixes
+the intervention effect with the spatial association induced by ``U``. The
+Spatial+ fit uses the exposure variation that remains after estimating spatial
+smooths in the training folds. The result illustrates one synthetic realisation
+on this station network. For the identifying assumptions and diagnostic limits,
+see [Identification assumptions and failure modes](#Identification-assumptions-and-failure-modes).
+
 ## Projected vs. GPS `(lon, lat)` GIS coordinates
 
 - **Projected GIS coordinates** (UTM, British National Grid / OSGB36, or local

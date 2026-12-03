@@ -99,6 +99,11 @@ bundled inside this package.
 - Dehejia, R. H., & Wahba, S. (1999). Causal effects in nonexperimental studies… *JASA* — CPS observational counterpart (`causaldata::cps_mixtape`)
 - Imai, K., Keele, L., & Tingley, D. (2010). A general approach to causal mediation analysis. *Psychological Methods* — JOBS II (`mediation::jobs`)
 
+## Spatial tutorial data
+
+- Menne, M. J., Durre, I., Vose, R. S., Gleason, B. E., & Houston, T. G. (2012). An overview of the Global Historical Climatology Network-Daily database. *Journal of Atmospheric and Oceanic Technology*, *29*(7), 897–910. [doi:10.1175/JTECH-D-11-00103.1](https://doi.org/10.1175/JTECH-D-11-00103.1) — key `Menne2012`. The [NOAA station inventory](https://www.ncei.noaa.gov/products/land-based-station/global-historical-climatology-network-daily) provides the sample locations.
+- U.S. Census Bureau (2024). Cartographic Boundary File, State and Equivalent Entities, 1:20,000,000. [Download and file description](https://www.census.gov/geographies/mapping-files/2024/geo/carto-boundary-file.html).
+
 ## Related software
 
 - R packages [`lmtp`](https://cran.r-project.org/package=lmtp) and [`crumble`](https://cran.r-project.org/package=crumble) — methodological companions cited above

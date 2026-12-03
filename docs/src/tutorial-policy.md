@@ -178,6 +178,10 @@ estimand. For bounded exposures and weak overlap, compare the alternatives in
 [diagnostic interfaces](api/diagnostics_missingness.md). For exact inputs and
 outputs, see the [continuous LMTP API](api/lmtp.md).
 
+If locations may share unmeasured causes of exposure and outcome, see the
+[mapped Spatial+ example](spatial_confounding.md#Map-spatial-confounding-on-a-real-sampling-network)
+for a separate continuous-exposure analysis.
+
 If the next question is how an effect acts through a measured intermediate,
 define a mediation estimand using the
 [CausalMediation tutorial](https://simonab.github.io/CausalMediation.jl/dev/tutorial-mediation/).
