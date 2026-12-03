@@ -4,16 +4,28 @@ on:
     branches:
       - main
     tags: ['*']
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - 'CITATION.cff'
+      - 'LICENSE'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - 'CITATION.cff'
+      - 'LICENSE'
+  schedule:
+    - cron: '0 4 * * 1'
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   test:
-    name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ github.event_name }}
+    name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.group }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions:
@@ -22,12 +34,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version:
-          - '1.12'
-          - '1.13'
-        os:
-          - ubuntu-latest
-          - macos-latest
+        include:
+          - version: '1.13'
+            os: ubuntu-latest
+            group: core
+            coverage: true
+          - version: '1.13'
+            os: ubuntu-latest
+            group: extended
+            coverage: true
+          - version: '1.12'
+            os: ubuntu-latest
+            group: core
+            coverage: false
+          - version: '1.12'
+            os: ubuntu-latest
+            group: extended
+            coverage: false
+          - version: '1.13'
+            os: macos-latest
+            group: all
+            coverage: false
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
@@ -36,35 +63,36 @@ jobs:
       - uses: julia-actions/cache@v3
       # Release checks resolve CausalDynamics and CausalMediation from General.
       - name: Test with registered dependencies
+        env:
+          CAUSALTARGETED_TEST_GROUP: ${{ matrix.group }}
+          CI_COVERAGE: ${{ matrix.coverage }}
         run: |
           julia --project=. --startup-file=no --threads=auto -e '
             using Pkg
             Pkg.activate(temp=true)
             Pkg.develop(PackageSpec(path=pwd()))
-            Pkg.test("CausalTargeted"; coverage=true)
+            Pkg.test("CausalTargeted"; coverage=(ENV["CI_COVERAGE"] == "true"))
           '
-      - uses: julia-actions/julia-processcoverage@v1
-      - uses: codecov/codecov-action@v7
+      - if: matrix.coverage
+        uses: julia-actions/julia-processcoverage@v1
+      - if: matrix.coverage
+        uses: codecov/codecov-action@v7
         with:
           files: lcov.info
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
 
   core-only:
-    name: Core-only (extensions unloaded) - Julia ${{ matrix.version }}
+    name: Core-only (extensions unloaded) - Julia 1.13
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        version: ['1.12', '1.13']
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
         with:
-          version: ${{ matrix.version }}
+          version: '1.13'
       - uses: julia-actions/cache@v3
       - name: Test core without optional extensions
         run: |
@@ -79,7 +107,45 @@ jobs:
           '
 
   logistic-compatibility:
-    name: Logistic - Julia ${{ matrix.version }} - RxInfer ${{ matrix.rxinfer }}
+    name: Logistic - Julia 1.13 - RxInfer 6
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.13'
+      - uses: julia-actions/cache@v3
+      - name: Test logistic extension compatibility
+        env:
+          RXINFER_VERSION: '6'
+          JULIA_PKG_PRECOMPILE_AUTO: '0'
+        run: |
+          julia --project=. --startup-file=no --threads=auto -e '
+            using Pkg
+            root = pwd()
+            Pkg.activate(temp=true)
+            Pkg.develop(PackageSpec(path=root))
+            Pkg.add([
+              PackageSpec(name="RxInfer", version=ENV["RXINFER_VERSION"]),
+              PackageSpec(name="GraphPPL"),
+              PackageSpec(name="DataFrames"),
+              PackageSpec(name="Distributions"),
+              PackageSpec(name="FastGaussQuadrature"),
+              PackageSpec(name="QuadGK"),
+            ])
+            Pkg.status()
+            using Test, RxInfer, GraphPPL, CausalTargeted
+            for file in ("test_logistic_engine.jl", "test_bayesian_logistic.jl", "test_bayesian_policy_support.jl", "test_logistic_quadrature.jl", "test_logistic_tails.jl")
+              include(joinpath(root, "test", file))
+            end
+          '
+
+  logistic-compatibility-matrix:
+    name: Logistic matrix - Julia ${{ matrix.version }} - RxInfer ${{ matrix.rxinfer }}
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -87,8 +153,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ['1.12', '1.13']
-        rxinfer: ['4', '5', '6']
+        include:
+          - version: '1.13'
+            rxinfer: '4'
+          - version: '1.13'
+            rxinfer: '5'
+          - version: '1.12'
+            rxinfer: '4'
+          - version: '1.12'
+            rxinfer: '5'
+          - version: '1.12'
+            rxinfer: '6'
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
