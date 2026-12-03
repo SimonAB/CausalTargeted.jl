@@ -49,6 +49,7 @@ makedocs(
             "Ecosystem comparison" => "comparison.md",
             "Stress validation" => "stress_validation.md",
         ],
+        "Case Studies" => "showcases.md",
         "References" => "references.md",
     ],
     checkdocs = :exports,
