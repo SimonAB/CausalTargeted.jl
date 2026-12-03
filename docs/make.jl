@@ -18,24 +18,28 @@ makedocs(
         prettyurls = get(ENV, "CI", nothing) == "true",
         canonical = "https://simonab.github.io/CausalTargeted.jl",
         assets = String[],
-        example_size_threshold = 0,  # always write @example figures to files
+        example_size_threshold = 16_384,  # inline small HTML widgets; Makie uses PNG files
     ),
     pages = [
         "Home" => "index.md",
         "Choosing an approach" => "orientation.md",
         "Getting Started" => "getting-started.md",
+        "Tutorials" => [
+            "Estimate a continuous exposure shift" => "tutorial-policy.md",
+        ],
         "Guides" => [
             "Methods & estimators" => "methods.md",
             "Continuous shift & tilting" => "continuous_policies.md",
             "Bayesian Gaussian & cluster" => "bayesian.md",
             "Bayesian logistic (RxInfer)" => "bayesian_logistic.md",
+            "Spatial confounding" => "spatial_confounding.md",
             "Missingness" => "missingness.md",
             "Small-n checklist" => "small_n.md",
         ],
         "API Reference" => [
             "Overview" => "api.md",
             "LMTP, sequential & survival" => "api/lmtp.md",
-            "Discrete, hurdle, MSM & DiD" => "api/discrete_msm.md",
+            "Discrete, hurdle, MSM, DiD & spatial" => "api/discrete_msm.md",
             "Parametric & Bayesian g-comp" => "api/gcomp_bayesian.md",
             "Super Learner & schemas" => "api/super_learner.md",
             "Missingness & diagnostics" => "api/diagnostics_missingness.md",

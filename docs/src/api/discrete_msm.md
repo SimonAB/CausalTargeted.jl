@@ -70,3 +70,24 @@ run_did_2x2
 run_did_staggered
 aggregate_did
 ```
+
+## Spatial confounding
+
+Pure-Julia thin-plate spline / RBF spatial basis, spatial-block CV folds,
+Conley spatial HAC variance, Moran's ``I`` diagnostics, and cross-fitted
+Spatial+ / double-ML estimation. See the [Spatial confounding](../spatial_confounding.md)
+guide.
+
+```@docs
+SpatialBasisSpec
+SpatialConfoundingDiagnostics
+SpatialPlusResult
+spatial_basis
+transform_spatial_basis
+spatial_block_folds
+spatial_hac_variance
+morans_i
+spatial_confounding_diagnostics
+run_spatial_plus
+simulate_spatial_confounding
+```

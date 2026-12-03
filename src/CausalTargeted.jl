@@ -85,10 +85,12 @@ include("bayesian/bayesian_cluster_logistic.jl")
 include("bayesian/bayesian_cluster_count.jl")
 include("bayesian/bayesian_cluster_hurdle.jl")
 
-# MSM, DiD & sensitivity analysis
+# MSM, DiD, spatial confounding & sensitivity analysis
 include("msm/repeated_outcome_msm.jl")
 include("msm/parametric_msm.jl")
 include("msm/did.jl")
+include("spatial/spatial_primitives.jl")
+include("spatial/spatial_plus.jl")
 include("diagnostics/sensitivity.jl")
 include("diagnostics/discovery_sensitivity.jl")
 
@@ -195,11 +197,15 @@ export BayesianClusterCountFit, fit_bayesian_cluster_count
 export BayesianClusterHurdleFit, fit_bayesian_cluster_hurdle
 export bayesian_policy_contrast, predictive_missing_outcomes
 
-# MSM & DiD
+# MSM, DiD & spatial confounding
 export RepeatedOutcomeMSM, run_repeated_outcome_msm, msm_contrast, msm_stratum_contrast
 export identify_repeated_outcomes, unstack_repeated_outcomes
 export ParametricRepeatedOutcomeMSM, run_parametric_repeated_msm
 export run_did_2x2, run_did_staggered, aggregate_did
+export SpatialBasisSpec, SpatialConfoundingDiagnostics, SpatialPlusResult
+export spatial_basis, transform_spatial_basis, spatial_block_folds
+export spatial_hac_variance, morans_i, spatial_confounding_diagnostics
+export run_spatial_plus, simulate_spatial_confounding
 
 # Planning, certificates, transport & execution
 export IdentificationCertificate, RunMetadata
