@@ -26,6 +26,9 @@ an optional RL extension or separate package.
 
 ## Modified treatment policies and LMTP
 
+The [continuous exposure tutorial](tutorial-policy.md) fits a point-treatment
+shift and lets you compare the uncapped and capped weighting routes.
+
 Gaussian Super Learner fits use normalised non-negative least squares on
 out-of-fold candidate predictions. If normalising those coefficients produces
 greater squared prediction loss than the best candidate, the package selects

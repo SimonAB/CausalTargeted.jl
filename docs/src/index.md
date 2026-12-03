@@ -13,6 +13,11 @@ sensitivity analysis.
 [Choosing an approach](orientation.md) to match your exposure type, study
 design, outcome distribution, and sample size to the right estimator.
 
+**Running your first policy analysis?** [Estimate a continuous exposure
+shift](tutorial-policy.md) follows a synthetic study from the causal graph to a
+policy contrast. The browser exercise compares effect estimates and uncertainty
+across shifts and weight settings.
+
 CausalTargeted implements cross-fitted targeted estimators for continuous and
 longitudinal exposures, including longitudinal modified treatment policies
 (LMTP; Díaz et al., 2023,

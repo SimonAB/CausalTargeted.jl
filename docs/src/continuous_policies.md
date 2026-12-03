@@ -20,6 +20,10 @@ five continuous-exposure policies implemented in `CausalTargeted`, explains the
 mathematics behind regular density ratios and bounded exponential tilting, and
 demonstrates how to compare policies on a shared biological scale.
 
+For a first worked analysis, start with [Estimate a continuous exposure
+shift](tutorial-policy.md). Its uncapped Gaussian example sets out the policy
+contrast explicitly before comparing implementation choices.
+
 ## Marginal versus conditional support, and why hard clamping breaks EIF inference
 
 Two distinct notions of support govern continuous interventions:

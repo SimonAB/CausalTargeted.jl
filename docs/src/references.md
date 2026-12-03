@@ -9,6 +9,8 @@ package docs stay aligned. Prefer DOIs when citing externally.
 
 ## Modified treatment policies and LMTP
 
+- Haneuse, S., & Rotnitzky, A. (2013). Estimation of the effect of interventions that modify the received treatment. *Statistics in Medicine*, *32*(30), 5260–5277. [doi:10.1002/sim.5907](https://doi.org/10.1002/sim.5907) — key `Haneuse2013`
+
 - Díaz Muñoz, I., & van der Laan, M. J. (2012). Population intervention causal effects based on stochastic interventions. *Biometrics*, *68*(2), 541–549. [doi:10.1111/j.1541-0420.2011.01685.x](https://doi.org/10.1111/j.1541-0420.2011.01685.x) — key `diaz2012stochastic`
 
 - Schindl, K., Shen, S., & Kennedy, E. H. (2024). Incremental effects for continuous exposures (bounded exponential-tilting stochastic interventions). — conceptual basis for `ExponentialTiltPolicy` / `estimate_exponential_tilt` alongside Díaz & Hejazi (2020) (`diaz2020mediation`)

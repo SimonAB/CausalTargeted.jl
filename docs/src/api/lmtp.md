@@ -42,6 +42,9 @@ intervals (`studentised_multiplier_ci`).
 
 ## Continuous LMTP grids, contrasts & core TMLE
 
+For a worked example of the direct contrast interface, see
+[Estimate a continuous exposure shift](../tutorial-policy.md#Estimate-the-policy-contrast).
+
 ```@docs
 run_lmtp_grid
 run_lmtp_contrast
