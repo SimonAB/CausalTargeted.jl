@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-03
+
+### Breaking
+
+- Exported `EstimationPlan`, `plan_targeted_estimation`, and
+  `plan_session_estimation` directly from `CausalTargeted` and removed the
+  legacy `CausalDynamics.EstimationPlan` fallback (requires `CausalDynamics`
+  `0.6`). Default `skip` in `plan_targeted_estimation` is now `Symbol[]` to
+  match `CausalDynamics.resolve_panel_query`.
+- Retired deprecated `:crumble` engine alias (`normalize_engine`,
+  `run_crumble_*`, `build_crumble_fold_cache`); use `:mediation` and
+  `CausalMediation.run_mediation` / `run_mediation_grid`.
+- Retired deprecated `:discrete` Super Learner metalearner alias (use `:nnls`
+  or `:cv_selector`).
+
+### Performance
+
+- Eliminated `Core.Box` in `run_lmtp_grid`, optimised DiD lookup, shared
+  `_complement_indices` via `MediationSPI`, and pruned dead code.
+
 ## [0.5.3] - 2026-11-28
 
 ### Added

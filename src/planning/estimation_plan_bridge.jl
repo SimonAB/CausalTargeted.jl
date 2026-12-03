@@ -31,8 +31,7 @@ end
     run_estimation_plan(df, plan; arm_hi, arm_ref, levels, policy, kwargs...) -> NamedTuple
 
 Run the CausalTargeted engine named in `plan` using column names from
-[`CausalTargeted.plan_targeted_estimation`](@ref). Also accepts a legacy
-CausalDynamics plan.
+[`plan_targeted_estimation`](@ref) or [`plan_session_estimation`](@ref).
 
 For `:discrete_lmtp`, pass `arm_hi`, `arm_ref`, and `levels` to call
 [`run_discrete_lmtp_contrast`](@ref), or pass `policy` for a single
@@ -189,8 +188,4 @@ function run_estimation_plan(
     else
         throw(ArgumentError("unsupported EstimationPlan engine=$(est_plan.engine)"))
     end
-end
-
-function run_estimation_plan(df::DataFrame, est_plan::CausalDynamics.EstimationPlan; kwargs...)
-    return run_estimation_plan(df, EstimationPlan(est_plan); kwargs...)
 end

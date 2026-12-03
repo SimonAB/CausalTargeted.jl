@@ -1,4 +1,4 @@
-"""Engine symbols and legacy aliases for CausalTargeted grids.
+"""Engine symbols for CausalTargeted grids.
 
 Public engines:
 - `:lmtp` — continuous / longitudinal modified treatment policy (total effect)
@@ -17,20 +17,14 @@ NB2 mixed models; **MMRM** (`fit_mmrm` / `run_mmrm`) and
 `mixed_g_computation` are repeated-outcome convenience front ends. These use
 the shared parametric standardisation and contrast layer. See
 `docs/src/methods.md` (outcome paths table).
-
-Legacy alias: `:crumble` → `:mediation` (name taken from the R `crumble` package;
-Julia APIs prefer descriptive `mediation_*` names).
 """
 
 """
     normalize_engine(engine) -> Symbol
 
-Map legacy engine names to the canonical symbol.
+Return the canonical engine symbol.
 """
-function normalize_engine(engine::Symbol)
-    engine === :crumble && return :mediation
-    return engine
-end
+normalize_engine(engine::Symbol) = engine
 
 """
     normalize_engine(engine::AbstractString) -> Symbol
@@ -42,6 +36,6 @@ normalize_engine(engine::AbstractString) = normalize_engine(Symbol(engine))
 """
     is_mediation_engine(engine) -> Bool
 
-True for `:mediation` and the legacy `:crumble` alias.
+True for `:mediation`.
 """
 is_mediation_engine(engine::Symbol) = normalize_engine(engine) === :mediation

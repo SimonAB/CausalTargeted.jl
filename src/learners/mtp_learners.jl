@@ -73,7 +73,6 @@ SuperLearnerFit(
 
 const NNLS_METALEARNERS = (:nnls, :discrete)
 const CV_SELECTOR_METALEARNERS = (:cv_selector, :winner)
-const _DISCRETE_METALEARNER_WARNED = Ref(false)
 
 """Default metalearner for an outcome family (R SuperLearner / sl3)."""
 function _default_metalearner(family::Symbol)
@@ -85,15 +84,10 @@ end
 """
     _canonical_metalearner(metalearner; family) -> Symbol
 
-Map aliases: `:discrete` → `:nnls` (deprecated), `:winner` → `:cv_selector`.
+Map metalearner aliases: `:winner` → `:cv_selector`.
 """
 function _canonical_metalearner(metalearner::Symbol; family::Symbol = :gaussian)
-    if metalearner === :discrete
-        _DISCRETE_METALEARNER_WARNED[] = true
-        return :nnls
-    elseif metalearner === :winner
-        return :cv_selector
-    end
+    metalearner === :winner && return :cv_selector
     return metalearner
 end
 
@@ -308,7 +302,6 @@ Fit candidate learners and combine with a metalearner.
   (Phillips dSL / sl3 `Lrnr_cv_selector`). Alias: `:winner`. Candidates may
   include [`nested_sl_candidate`](@ref) ensembles (eSL-inside-dSL).
 - `:invmse` — inverse training MSE weights (fast fallback; LMTP classifiers)
-- `:discrete` — **deprecated** alias of `:nnls` (will become `:cv_selector` in 0.4)
 
 The NNloglik prediction rule for binary outcomes is
 `logistic(sum(w[j] * logit(p[j])))`, not an arithmetic mean of probabilities.
@@ -338,7 +331,7 @@ function fit_super_learner(
     requested = metalearner === nothing ? _default_metalearner(family) : metalearner
     canon = _canonical_metalearner(requested; family = family)
     canon in (:nnls, :invmse, :nnloglik, :cv_selector) || throw(ArgumentError(
-        "unknown metalearner $requested; expected :nnls, :nnloglik, :cv_selector, :invmse, or deprecated :discrete",
+        "unknown metalearner $requested; expected :nnls, :nnloglik, :cv_selector, or :invmse",
     ))
     if family === :multinomial
         return _fit_multinomial_super_learner(

@@ -12,7 +12,7 @@
             learners = SMALL_N_SL_LEARNERS,
             cache_nuisances = true, parallel = false, rng = rng,
         )
-        g2 = @test_deprecated run_crumble_grid(
+        g2 = CausalTargeted.run_mediation_grid(
             df, :A, :Y;
             covar = [:W], mediators = [:M],
             deltas = [0.5], folds = 2, n_mc = 8,
@@ -20,4 +20,5 @@
             cache_nuisances = false, parallel = false, rng = StableRNG(5),
         )
         @test nrow(g1) == nrow(g2)
+        @test !isdefined(CausalTargeted, :run_crumble_grid)
     end

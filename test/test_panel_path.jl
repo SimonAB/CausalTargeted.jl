@@ -11,12 +11,8 @@ using StableRNGs
 using Test
 
 function _check_targeted_plan(unrolling, query, columns; kwargs...)
-    legacy = CausalDynamics.plan_targeted_estimation(unrolling, query, columns; kwargs...)
-    plan = CausalTargeted.plan_targeted_estimation(unrolling, query, columns; kwargs...)
-    @test plan isa CausalTargeted.EstimationPlan
-    for field in fieldnames(CausalTargeted.EstimationPlan)
-        @test isequal(getproperty(plan, field), getproperty(legacy, field))
-    end
+    plan = plan_targeted_estimation(unrolling, query, columns; kwargs...)
+    @test plan isa EstimationPlan
     return plan
 end
 
@@ -91,18 +87,10 @@ end
     @test res.identification_status === :identified
     @test res.identifiable
 
-    legacy = CausalDynamics.plan_targeted_estimation(u, query, wide_cols; data = df, min_n = 20)
-    legacy_res = run_estimation_plan(
-        df, legacy;
-        arm_hi = "SS",
-        arm_ref = "R",
-        levels = ["R", "SS"],
-        folds = 3,
-        learners_outcome = SMALL_N_SL_LEARNERS,
-        rng = StableRNG(100),
-    )
-    @test res.estimate == legacy_res.estimate
-    @test res.identification_status === legacy_res.identification_status
+    session_plan = plan_session_estimation(u, query, 2, wide_cols; data = df, min_n = 20)
+    @test session_plan isa EstimationPlan
+    @test session_plan.engine === plan.engine
+    @test session_plan.outcome === plan.outcome
 
     continuous = _check_targeted_plan(u, query, wide_cols; discrete_treatment = false, data = df)
     @test continuous.engine === :lmtp_grid

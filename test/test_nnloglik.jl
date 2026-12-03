@@ -31,7 +31,7 @@
             X,
             y;
             learners = learners,
-            metalearner = :discrete,
+            metalearner = :nnls,
             folds = 3,
             rng = StableRNG(202),
         )

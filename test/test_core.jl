@@ -201,7 +201,8 @@
         @test opts.n_mc >= 64
         @test opts.positivity == true
         @test adaptive_learners(15) == (:mean, :glm)
-        @test normalize_engine(:crumble) === :mediation
+        @test normalize_engine(:mediation) === :mediation
+        @test normalize_engine("mediation") === :mediation
     end
 
     @testset "positivity report" begin

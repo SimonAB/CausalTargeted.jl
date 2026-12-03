@@ -92,7 +92,6 @@ end
     estimand_engine(::Estimand) -> Symbol
 
 Dispatch helper: `:lmtp`, `:mediation`, `:scalar`, or `:sequential_lmtp`.
-Legacy `:crumble` is normalised to `:mediation` via [`normalize_engine`](@ref).
 """
 estimand_engine(::InterventionalMean) = :lmtp
 estimand_engine(::MediationContrast) = :mediation

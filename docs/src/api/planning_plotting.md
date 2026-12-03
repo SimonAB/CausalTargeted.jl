@@ -10,15 +10,15 @@ data-generating processes (DGPs).
 
 ## Temporal panel plans & sequential bridge
 
-Use the qualified planner and plan type below when working with temporal
-identification certificates from `CausalDynamics.jl`. The planner and type remain
-unexported during the compatibility period; `run_estimation_plan` also accepts
-plans returned by the legacy `CausalDynamics` planner and its session wrapper.
-See [Methods and estimators](../methods.md) for a panel example.
+Use `plan_targeted_estimation` (or `plan_session_estimation` for single-session
+slices) when working with temporal identification certificates from
+`CausalDynamics.jl`. See [Methods and estimators](../methods.md) for a panel
+example.
 
 ```@docs
-CausalTargeted.EstimationPlan
-CausalTargeted.plan_targeted_estimation
+EstimationPlan
+plan_targeted_estimation
+plan_session_estimation
 run_estimation_plan
 plan_sequential
 sequential_spec_from_identification
@@ -165,6 +165,7 @@ End users do not need to call these primitives directly.
 ```@docs
 CausalTargeted.MediationSPI
 CausalTargeted.MediationSPI.counterfactual_frame
+CausalTargeted.MediationSPI.complement_indices
 CausalTargeted.MediationSPI.covariate_matrix
 CausalTargeted.MediationSPI.factorise_treatment
 CausalTargeted.MediationSPI.gaussian_density

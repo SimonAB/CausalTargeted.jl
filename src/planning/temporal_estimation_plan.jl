@@ -99,25 +99,11 @@ function _targeted_engine_for_query(
     return :lmtp_grid
 end
 
-function EstimationPlan(plan::CausalDynamics.EstimationPlan)
-    return EstimationPlan(
-        plan.engine, plan.treatment, plan.outcome, plan.baseline, plan.query,
-        plan.identifiable, plan.strategy, plan.adjustment_columns, plan.missing_columns;
-        presence_col = plan.presence_col,
-        intensity_col = plan.intensity_col,
-        family_outcome = plan.family_outcome,
-        min_complete_n = plan.min_complete_n,
-        estimability = plan.estimability,
-        missingness_note = plan.missingness_note,
-        capture_conditioned = plan.capture_conditioned,
-    )
-end
-
 """
-    CausalTargeted.plan_targeted_estimation(unrolling, query, column_names; ...)
+    plan_targeted_estimation(unrolling, query, column_names; ...) -> EstimationPlan
 
 Use CausalDynamics temporal identification and wide-panel mapping to prepare an
-[`CausalTargeted.EstimationPlan`](@ref) for a CausalTargeted engine.
+[`EstimationPlan`](@ref) for a CausalTargeted engine.
 
 For same-time contrasts, `discrete_treatment=true` selects `:discrete_lmtp`
 and `false` selects `:lmtp_grid`. A query on the same node at later times
@@ -137,7 +123,7 @@ function plan_targeted_estimation(
     query::TemporalEffectQuery,
     column_names;
     missingness = nothing,
-    skip::AbstractVector{Symbol} = [:sex],
+    skip::AbstractVector{Symbol} = Symbol[],
     name_fn = panel_column_name,
     discrete_treatment::Bool = true,
     outcome_specs::Dict{Symbol, NodeOutcomeSpec} = Dict{Symbol, NodeOutcomeSpec}(),
@@ -145,14 +131,6 @@ function plan_targeted_estimation(
     data = nothing,
     min_n::Int = 10,
 )
-    if !isdefined(CausalDynamics, :resolve_panel_query)
-        # CausalDynamics 0.5 predates the separate identification and support helpers.
-        return EstimationPlan(CausalDynamics.plan_targeted_estimation(
-            unrolling, query, column_names;
-            missingness, skip, name_fn, discrete_treatment, outcome_specs, count_family, data, min_n,
-        ))
-    end
-
     inputs = CausalDynamics.resolve_panel_query(
         unrolling, query, column_names; missingness, skip, name_fn, outcome_specs,
     )
@@ -168,4 +146,36 @@ function plan_targeted_estimation(
         family_outcome,
         support...,
     )
+end
+
+"""
+    plan_session_estimation(unrolling, query, session, column_names; measured_at=Dict(), kwargs...) -> EstimationPlan
+
+Like [`plan_targeted_estimation`](@ref) for a **single session slice** from long
+capture data. When `query.t_outcome != session`, runs
+`CausalDynamics.check_time_resolution` and warns if resolution mismatches.
+
+Pass `data=` as the **session slice** (see `CausalDynamics.session_slice`), not
+the full long panel.
+"""
+function plan_session_estimation(
+    unrolling::TemporalUnrolling,
+    query::TemporalEffectQuery,
+    session::Integer,
+    column_names;
+    measured_at::AbstractDict{Symbol, Int} = Dict{Symbol, Int}(),
+    kwargs...,
+)
+    session = Int(session)
+    if query.t_outcome != session
+        mat = isempty(measured_at) ?
+            Dict(query.outcome => session) :
+            merge(Dict(query.outcome => session), measured_at)
+        issues = CausalDynamics.check_time_resolution(query, mat; warn = false)
+        if !isempty(issues)
+            @warn "plan_session_estimation: query time $(query.t_outcome) " *
+                  "≠ slice session $session ($(issues[1].message))"
+        end
+    end
+    return plan_targeted_estimation(unrolling, query, column_names; kwargs...)
 end

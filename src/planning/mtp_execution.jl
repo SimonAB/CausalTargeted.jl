@@ -36,7 +36,6 @@ function _mediation_grid_kwargs(kwargs, n_mc::Int)
     learners = get(kwargs, :learners, get(kwargs, :learners_outcome, DEFAULT_SL_LEARNERS))
     return merge(base, (; learners = learners, n_mc = get(kwargs, :n_mc, n_mc)))
 end
-const _crumble_grid_kwargs = _mediation_grid_kwargs  # legacy
 
 function _remap_longitudinal_kwargs(kwargs, allowed::Tuple)
     base = _filter_kwargs(kwargs, allowed)

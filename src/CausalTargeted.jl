@@ -207,6 +207,7 @@ export identification_certificate, certificate_dict
 export build_run_metadata, metadata_dict, attach_run_metadata!
 export MTPPlan, plan_mtp, summarise_plan
 export plan_sequential, sequential_spec_from_identification
+export EstimationPlan, plan_targeted_estimation, plan_session_estimation
 export execute_estimand, run_estimation_plan
 export domain_transport_weights, transport_weighted_mean
 

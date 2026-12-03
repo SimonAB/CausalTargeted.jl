@@ -448,11 +448,11 @@ changing defaults.
 
 CausalDynamics provides the temporal identification certificate, maps the
 variables in the query to panel columns, and checks empirical support when
-data are supplied. [`CausalTargeted.plan_targeted_estimation`](@ref) uses those
-inputs to select an estimator and outcome family and returns a
-[`CausalTargeted.EstimationPlan`](@ref). [`run_estimation_plan`](@ref) executes
-discrete and hurdle plans. It also accepts legacy `CausalDynamics.EstimationPlan`
-values, including those from `CausalDynamics.plan_session_estimation`.
+data are supplied. [`plan_targeted_estimation`](@ref) (and
+[`plan_session_estimation`](@ref) for single-session slices) uses those
+inputs to select an estimator and outcome family and returns an
+[`EstimationPlan`](@ref). [`run_estimation_plan`](@ref) executes
+discrete and hurdle plans.
 
 The runner refuses queries that the certificate does not identify by default.
 With `on_unidentified = :exploratory`, a descriptive result carries
@@ -578,9 +578,8 @@ In the CDCS package set, mediation estimation is owned by
 [CausalMediation.jl](https://simonab.github.io/CausalMediation.jl/dev/), where
 `CausalMediation.run_mediation` is the preferred entry point. `CausalTargeted`
 provides compatibility façades (`run_mediation_grid`, `mediation_n_mc_sweep`,
-`mediation_stability_summary`, `build_mediation_fold_cache`, and soft-deprecated
-`run_crumble_*` / `:crumble` aliases) that delegate to `CausalMediation.jl` once
-the weak dependency is loaded.
+`mediation_stability_summary`, `build_mediation_fold_cache`) that delegate to
+`CausalMediation.jl` once the weak dependency is loaded.
 
 | Topic | Primary sources | CausalMediation / façade surface |
 |-------|-----------------|----------------------------------|

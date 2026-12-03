@@ -112,7 +112,7 @@ end
             y;
             learners = gaussian_learners,
             family = :gaussian,
-            metalearner = :discrete,
+            metalearner = :nnls,
             folds = 2,
             rng = StableRNG(702),
         )

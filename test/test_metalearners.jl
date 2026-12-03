@@ -1,6 +1,5 @@
 @testset "Super Learner metalearner taxonomy" begin
-    @testset "deprecated :discrete aliases :nnls" begin
-        CausalTargeted._DISCRETE_METALEARNER_WARNED[] = false
+    @testset "retired :discrete metalearner alias throws ArgumentError" begin
         rng_data = StableRNG(101)
         X = hcat(ones(48), randn(rng_data, 48, 2))
         y = 0.5 .+ X[:, 2] .- 0.25 .* X[:, 3] .+ 0.1 .* randn(rng_data, 48)
@@ -9,14 +8,12 @@
             X, y; learners = learners, metalearner = :nnls,
             folds = 3, rng = StableRNG(202),
         )
-        sl_alias = fit_super_learner(
+        @test sl_nnls.metalearner == :nnls
+        @test sl_nnls.family == :gaussian
+        @test_throws ArgumentError fit_super_learner(
             X, y; learners = learners, metalearner = :discrete,
             folds = 3, rng = StableRNG(202),
         )
-        @test sl_nnls.metalearner == :nnls
-        @test sl_alias.metalearner == :nnls
-        @test sl_alias.weights ≈ sl_nnls.weights atol = 1e-12
-        @test sl_nnls.family == :gaussian
     end
 
     @testset "cv_selector is one-hot on the true GLM" begin
