@@ -26,13 +26,14 @@ jobs:
       - uses: julia-actions/cache@v3
       - name: Install dependencies
         run: |
-          # CausalDynamics resolves from General (or tip of main if needed).
+          # Sibling packages and the CausalInference cdcs-fork come from
+          # docs/Project.toml [sources]. Do not Pkg.add DAGMakie here: that can
+          # pin a stale CausalDynamics and make 0.7 ↔ DAGMakie 0.4 unsatisfiable.
           julia --project=docs -e '
             using Pkg
             Pkg.develop(PackageSpec(path=pwd()))
-            # Fork GraphMakie 0.6 compat lives on cdcs-fork.
-            Pkg.add(url="https://github.com/SimonAB/CausalInference.jl.git", rev="cdcs-fork")
-            Pkg.add(url="https://github.com/SimonAB/DAGMakie.jl.git")
+            Pkg.update(["CausalDynamics", "DAGMakie", "CausalMediation", "CausalInference"])
+            Pkg.resolve()
             Pkg.instantiate()'
       - name: Build and deploy documentation
         env:
