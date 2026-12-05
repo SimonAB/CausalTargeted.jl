@@ -43,7 +43,7 @@ Quarto’s Julia engine displays only the **last** value in a chunk; computation
 
 | Package | Role in this notebook |
 |---------|----------------------|
-| [CausalDynamics.jl](https://github.com/SimonAB/CausalDynamics.jl) | Graphs, `identify`, `GraphSCM`, RxInfer bridge |
+| [CausalDynamics.jl](https://github.com/SimonAB/CausalDynamics.jl) | Graphs, `identify`, `@scm` / `Do`, RxInfer bridge |
 | [CausalTargeted.jl](https://github.com/SimonAB/CausalTargeted.jl) | LMTP / g-comp / sequential / survival / positivity / MTP curves |
 | [CausalMediation.jl](https://github.com/SimonAB/CausalMediation.jl) | Interventional mediation grids |
 | [DAGMakie.jl](https://github.com/SimonAB/DAGMakie.jl) | Causal DAG / adjustment display |
@@ -246,26 +246,27 @@ Association of structure (DAG), identification for intervention (`identify`), th
 Linear confounding $Z\to X$, $Z\to Y$, $X\to Y$ with structural slope $\tau=2$ on $X\to Y$.
 **Expected:** shared-$U$ $do(X)$ contrast $= \tau\,\Delta X$, and Bayesian $\hat\tau$ near 2.
 
-::: {.callout-warning title="GraphSCM parent order"}
-`simulate_scm` passes **sorted** `inneighbors` then $U$. For $Z\to Y$ and $X\to Y$, write `(z, x, u) -> …`, not `(x, z, u)`. Swapping parent order silently flips fitted slopes (e.g. $\hat\tau\approx 1$ when $\tau=2$).
+::: {.callout-note title="Named `@scm` authoring"}
+Prefer `@scm` + `Do` / `intervene` in teaching and stress notebooks. Integer
+`Dict{Int,Function}` constructors remain valid for low-level tests; `@scm`
+compiles parent order automatically.
 :::
 
 ```{julia}
 #| label: chunk-scm-build
 #| warning: false
 
-g_scm = DiGraph(3)
-add_edge!(g_scm, 1, 2)
-add_edge!(g_scm, 1, 3)
-add_edge!(g_scm, 2, 3)
-# Parents of Y are sorted inneighbors [Z, X] → arguments (z, x, u).
-equations = Dict{Int, Function}(
-    1 => (u,) -> u,
-    2 => (z, u) -> z + u,
-    3 => (z, x, u) -> 2x + z + u,
+scm = @scm begin
+    Z := u
+    X := Z + u
+    Y := 2X + Z + u
+end
+g_scm = scm.graph
+id_scm = identify(
+    g_scm,
+    TotalEffectQuery(variable_index(scm, :X), variable_index(scm, :Y));
+    node_names = Dict(i => scm.names[i] for i in eachindex(scm.names)),
 )
-scm = GraphSCM(g_scm, equations, Set{Int}())
-id_scm = identify(g_scm, TotalEffectQuery(2, 3); node_names = Dict(1 => :Z, 2 => :X, 3 => :Y))
 println("identify strategy=", id_scm.strategy, " adjustment=", id_scm.adjustment)
 @assert id_scm.strategy == :backdoor
 ```
@@ -276,13 +277,7 @@ println("identify strategy=", id_scm.strategy, " adjustment=", id_scm.adjustment
 #| echo: false
 #| fig-cap: "Confounding DAG for the GraphSCM example (DAGMakie adjustment highlight)."
 
-fig, ax, p = dagplot(g_scm;
-    labels = ["Z", "X", "Y"],
-    color_by = :adjustment,
-    exposure = 2,
-    outcome = 3,
-    adjustment = Set([1]),
-)
+fig, ax, p = dagplot_backdoor(scm, :X, :Y)
 fig
 ```
 
@@ -298,9 +293,9 @@ n_scm_large = 800
 function draw_scm_table(n; rng)
     rows = Vector{NamedTuple{(:Z, :X, :Y), Tuple{Float64, Float64, Float64}}}(undef, n)
     for i in 1:n
-        U = Dict(1 => randn(rng), 2 => 0.4 * randn(rng), 3 => 0.3 * randn(rng))
+        U = Dict(:Z => randn(rng), :X => 0.4 * randn(rng), :Y => 0.3 * randn(rng))
         v = simulate_scm(scm, U)
-        rows[i] = (Z = Float64(v[1]), X = Float64(v[2]), Y = Float64(v[3]))
+        rows[i] = (Z = Float64(v[:Z]), X = Float64(v[:X]), Y = Float64(v[:Y]))
     end
     return DataFrame(rows)
 end
@@ -312,11 +307,11 @@ df_scm_large = timed!("scm_simulate_large_n=$(n_scm_large)") do
     draw_scm_table(n_scm_large; rng = StableRNG(72))
 end
 
-U0 = Dict(1 => 0.2, 2 => 0.1, 3 => -0.05)
+U0 = Dict(:Z => 0.2, :X => 0.1, :Y => -0.05)
 v_fact = simulate_scm(scm, U0)
-y_fact = v_fact[3]
-x_fact = v_fact[2]
-y_do = simulate_scm(apply_intervention(scm, do_intervention(2, 1.5)), U0)[3]
+y_fact = v_fact[:Y]
+x_fact = v_fact[:X]
+y_do = simulate_scm(intervene(scm, Do(:X => 1.5)), U0)[:Y]
 Δy = y_do - y_fact
 Δx = 1.5 - x_fact
 println("shared-U do(X=1.5) ΔY=", round(Δy; digits = 3),

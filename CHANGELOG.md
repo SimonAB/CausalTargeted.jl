@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-05
+
+### Changed
+
+- Stress notebook GraphSCM example uses CausalDynamics `@scm` and
+  `intervene(..., Do(:X => …))` (shared CDCS authoring vocabulary).
+- Widened `CausalDynamics` compat to include `0.7`.
+
 ## [0.6.0] - 2026-12-03
 
 ### Breaking
