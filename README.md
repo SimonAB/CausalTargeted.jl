@@ -4,7 +4,7 @@
 [![Docs](https://img.shields.io/badge/docs-dev-blue.svg)](https://simonab.github.io/CausalTargeted.jl/dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-This package is part of the [CDCS Julia package set](https://github.com/SimonAB/causal-dynamics-book/tree/main/packages). An early draft of [*Causal Dynamics of Complex Systems*](https://simonab.github.io/causal-dynamics-book/) uses the packages as a pedagogical implementation.
+Part of the [Causal Dynamics of Complex Systems (CDCS)](https://simonab.github.io/cdcs/) Julia package ecosystem. An early draft of [*Causal Dynamics of Complex Systems*](https://simonab.github.io/causal-dynamics-book/) uses the packages as a pedagogical implementation.
 
 CausalTargeted brings together established methods and recent advances in causal estimation. The estimators are implemented directly in Julia from their published mathematical specifications. See [Related literature and software](#related-literature-and-software) for the original papers and companion implementations.
 
@@ -166,12 +166,11 @@ If you have a scenario that should be harder to pass (tighter freeze bounds, hea
 
 ## Reproducible case studies
 
-Two end-to-end case studies in the companion CDCS repository verify numerical parity against R reference implementations, record warmed benchmarks, and contrast static regression summaries with explicit causal or dynamical policy formulations. Full tables, figures, and citations appear on the [Case Studies](https://simonab.github.io/CausalTargeted.jl/dev/showcases/) page ([source](docs/src/showcases.md)).
+An end-to-end case study in the companion CDCS repository verifies numerical parity against an R reference implementation, records warmed benchmarks, and contrasts static regression summaries with explicit causal and dynamical policy formulations. Full tables, figures, and citations appear on the [Case Studies](https://simonab.github.io/CausalTargeted.jl/dev/showcases/) page ([source](docs/src/showcases.md)).
 
 | Study | Reference | Parity & benchmark | Causal / dynamical focus |
 |-------|-----------|--------------------|--------------------------|
 | **PSDP school deworming** | Miguel & Kremer (2004, *Econometrica*, [doi:10.1111/j.1468-0262.2004.00481.x](https://doi.org/10.1111/j.1468-0262.2004.00481.x)); Aiken et al. (2015, *IJE*, [doi:10.1093/ije/dyv127](https://doi.org/10.1093/ije/dyv127)) | Table IX WLS + HC1 (`N = 56,496`, 75 clusters) matches R 4.6.1 within `1.45e-13` (coef) / `5.78e-14` (SE); `B = 999` WCB runs `23.85×` faster on 1 thread (`128.60` vs `3,066.95` ms) and `29.56×` on 20 threads (`103.75` ms) | Audits the 2004 3–6 km bug (`+2.00` vs `−1.68` pp average spillover) and embeds parameters in a 5-year `CausalDynamics.jl` transmission model |
-| **Gran Paradiso black grouse** | Nelli et al. (2026, *Ecological Applications*, [doi:10.1002/eap.70336](https://doi.org/10.1002/eap.70336)) | `MixedModels.jl` REML (`235` samples, `73` birds, `22` dates) matches R `lme4` to `2.76e-8` (`log10` FCM) across `221,340` grid coordinates; `morans_i` (`0.025413` raw, `0.000968` date-centred) matches weighted pair sums within `9e-17` | Audits a 200-passage cap contrast (`−0.021` to `+0.111` `log10` FCM), spatial fold imbalance (`54, 1, 16, 73, 91`), and back-door / switchback design assumptions |
 
 ## Optional Super Learner candidates
 

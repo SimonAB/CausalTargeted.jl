@@ -65,22 +65,3 @@ Calibrating a semi-annual (6-month step, ``\text{horizon} = 10`` = 5 years) `Dis
 | `spillover_attenuation` (`coordinated` − `local_annual`) | Year 5 (``t = 10``) | -32.12 | -32.01 ± 0.020 | +10.72 ± 0.006 |
 
 Static two-year contrasts miss post-pulse reinfection bounce-back (`+9.66` pp prevalence between Year 1 and Year 5), pre-treatment spillover gains in stepped-wedge comparisons (`-9.45` pp by Year 2 before local treatment), and the coordination penalty (`-32.01` pp prevalence and `+10.72` pp participation between coordinated biannual and isolated annual local treatment at Year 5).
-
-## Skiing disturbance and black grouse in Gran Paradiso (Nelli et al., 2026)
-
-This case study starts from the mixed-effects model of Nelli et al. (2026, *Ecological Applications*, [doi:10.1002/eap.70336](https://doi.org/10.1002/eap.70336); Dryad archive [doi:10.5061/dryad.2z34tmq2r](https://doi.org/10.5061/dryad.2z34tmq2r)), which models ``\log_{10}`` faecal corticosterone metabolites (FCM) as a function of previous-day ski-lift gate passages, weather, topography, and bird-level random intercepts across `235` analysed samples from `73` birds over `22` exposure dates.
-
-### Reference parity on observations and GIS grid
-
-The Julia workflow fits the archived formula using `MixedModels.jl` with restricted maximum likelihood, sample-standardised covariates, and one random intercept per bird, then verifies numerical parity against an independent R `lme4` refit of the same formula and data across all `12` fixed-effect coefficients, `2` standard deviations, and `221,340` prediction coordinates (`372 × 595` stored grid at `5` m spacing in EPSG:23032) at `50` and `400` lift-gate passages (ground snow `150` cm, temperature `-3.9` °C; `400` preserves the published scenario beyond the archived sample maximum of `380`):
-
-- **Grid prediction parity:** maximum absolute difference between Julia and the R `lme4` refit across the two `221,340`-cell maps is ``2.76 \times 10^{-8}`` on the ``\log_{10}`` FCM scale (all coefficient, standard-deviation, and grid checks pass within a `1e-4` tolerance).
-- **Refit vs published print values:** the archived formula refit yields a passage-by-snow coefficient of approximately `-0.17471` (compared with `-0.176` in print) and an altitude coefficient of `0.16346` (compared with `0.162` in print), so code parity is evaluated directly against the fresh R refit.
-
-### Policy cap contrast, spatial diagnostics, and identification limits
-
-Evaluating a hypothetical daily cap of `200` lift-gate passages exposes the gap between a model-based prediction contrast and an identified population policy effect:
-
-- **Exposure support under a 200-passage cap:** `5` of the `22` sampled dates exceed `200` passages (`100` associated samples), reducing the recorded total from `2,022` to `1,727` passages, while no sampled date lies at exactly `200`. Averaged with equal weight across the `16` sampled dates with positive counts using each date's observed station weather, the difference between capped and recorded model predictions ranges from `-0.021` to `+0.111` on the ``\log_{10}`` FCM scale across the grid.
-- **Spatial autocorrelation and fold imbalance:** [`morans_i`](@ref) gives `0.025413` for ``\log_{10}`` FCM and `0.000968` after subtracting each collection date's mean (`41.62` m Gaussian bandwidth in both calculations; independent weighted-pair sums agree within `9e-17`). Spatial folds contain `54`, `1`, `16`, `73`, and `91` samples with overlapping bird and date membership, showing that geographic blocking alone does not yield balanced or independent validation folds here.
-- **Identification and prospective switchback design:** under the explicit causal graph in `CausalDynamics.jl`, a back-door path remains from gate passages through unrecorded daily conditions to FCM, alongside local disturbance and sample-selection mechanisms (only found and analysed samples are observed). Companion scripts (`policy_support.jl`, `policy_design.jl`, `policy_graph.jl`) audit historical weather analogues on cap-affected dates and simulate alternating weekly switchback assignments (Bojinov, Simchi-Levi & Xiong, 2023, *Management Science*, [doi:10.1287/mnsc.2022.4583](https://doi.org/10.1287/mnsc.2022.4583)) against sustained-cap contrasts under assumed carry-over and diversion settings.
