@@ -171,6 +171,9 @@ An end-to-end case study in the companion CDCS repository verifies numerical par
 | Study | Reference | Parity & benchmark | Causal / dynamical focus |
 |-------|-----------|--------------------|--------------------------|
 | **PSDP school deworming** | Miguel & Kremer (2004, *Econometrica*, [doi:10.1111/j.1468-0262.2004.00481.x](https://doi.org/10.1111/j.1468-0262.2004.00481.x)); Aiken et al. (2015, *IJE*, [doi:10.1093/ije/dyv127](https://doi.org/10.1093/ije/dyv127)) | Table IX WLS + HC1 (`N = 56,496`, 75 clusters) matches R 4.6.1 within `1.45e-13` (coef) / `5.78e-14` (SE); `B = 999` WCB runs `23.85×` faster on 1 thread (`128.60` vs `3,066.95` ms) and `29.56×` on 20 threads (`103.75` ms) | Audits the 2004 3–6 km bug (`+2.00` vs `−1.68` pp average spillover) and embeds parameters in a 5-year `CausalDynamics.jl` transmission model |
+| **NHEFS cessation → weight** | Hernán & Robins (2020), *What If*; [`causaldata::nhefs`](https://vincentarelbundock.github.io/Rdatasets/doc/causaldata/nhefs.html) | Complete-case IPW / g-formula (`N = 1,566`) match R within `2.94e-13`; one-step g-comp ATE `+3.13` kg (SE `0.545`) | Annual cessation–weight `DiscreteTimeCDM` (sustained quit `+3.50` kg vs continue by year 11) |
+| **California Prop 99** | Abadie, Diamond & Hainmueller (2010, *JASA*, [doi:10.1198/jasa.2009.ap08746](https://doi.org/10.1198/jasa.2009.ap08746)) | 2×2 DiD ATT `−26.811` packs matches R within `1.42e-14`; SC post gap `−18.997` within `6.62e-10`; SC fit ~15× faster (`31.4` vs `481` ms) | `run_did_2x2` + matching synthetic control; DiD SWIG via DAGMakie |
+| **LaLonde NSW / JOBS II** | LaLonde (1986); Imai, Keele & Yamamoto (2010) | Fixture elevations: g-comp ATE freeze `1018.82`; mediation grid on `mediation_jobs.csv` | Observational ATE and natural-effects mediation teaching tables |
 
 ## Optional Super Learner candidates
 

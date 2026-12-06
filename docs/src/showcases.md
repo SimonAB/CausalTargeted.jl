@@ -6,6 +6,10 @@ CurrentModule = CausalTargeted
 
 Each case study in the CDCS showcase suite follows a three-stage workflow: verify floating-point parity against an independent reference implementation on public data, record transparent warmed benchmarks on aligned in-memory inputs, and make the underlying causal, inferential, or dynamical assumptions explicit. Standalone reproduction scripts, manuscript sources, and data-acquisition instructions live in `scripts/showcases/` in the [CDCS repository](https://github.com/SimonAB/causal-dynamics-book/tree/main/scripts/showcases).
 
+### Benchmark protocol
+
+Reported timings compare the reference implementation and Julia on the **same machine** (arm64), with inputs already in memory and after short warm-up runs that exclude language startup and compilation. Where a serial reference is the natural baseline (R, or a single-threaded C++ library), Julia is first timed with ``--threads=1`` so the comparison is like-for-like on one core. When a kernel parallelises cleanly, a second Julia pass with ``--threads=auto`` shows what the same code can do once the machine’s cores are available; that multi-thread figure is an upper bound for this host, not a claim about every deployment. Absolute milliseconds will vary across hardware; the parity checks and the single-thread ratios are the portable part of the record.
+
 ## School-based deworming and transmission dynamics (Miguel & Kremer, 2004)
 
 This case study reproduces the Table IX school-participation regressions of Miguel and Kremer's Primary School Deworming Project (PSDP) in western Kenya (Miguel & Kremer, 2004, *Econometrica*, [doi:10.1111/j.1468-0262.2004.00481.x](https://doi.org/10.1111/j.1468-0262.2004.00481.x)), audits the 2004 coding discrepancy documented by Aiken et al. (2015, *International Journal of Epidemiology*, [doi:10.1093/ije/dyv127](https://doi.org/10.1093/ije/dyv127)) against the updated 2014 Harvard Dataverse v2.1 archive ([doi:10.7910/DVN/28038](https://doi.org/10.7910/DVN/28038)), and embeds the trial's baseline parameterisation in a discrete-time causal dynamical model (`CausalDynamics.jl`).
@@ -37,7 +41,7 @@ In the original 2004 scripts (``N = 56{,}487``), `pop_36k_original` was initiali
 
 ### Warmed arm64 benchmarks
 
-Both languages are benchmarked in memory on arm64 (R 4.6.1 vs Julia 1.13.4), separating `--threads=1` (fair single-core baseline against serial R) from `--threads=auto` (20-thread multi-core ceiling for the wild cluster bootstrap):
+Following the protocol above, both languages run in memory on the same arm64 host (R 4.6.1 vs Julia 1.13.4). The table separates ``--threads=1`` (like-for-like against serial R) from ``--threads=auto`` (here, 20 threads) for the wild cluster bootstrap, which is where multi-threading earns its keep:
 
 | Kernel / Implementation | Max ``|\text{R} - \text{Julia}|`` | Median (ms) | IQR (ms) | Speedup vs R |
 |:--|:--|--:|--:|--:|
@@ -65,3 +69,38 @@ Calibrating a semi-annual (6-month step, ``\text{horizon} = 10`` = 5 years) `Dis
 | `spillover_attenuation` (`coordinated` − `local_annual`) | Year 5 (``t = 10``) | -32.12 | -32.01 ± 0.020 | +10.72 ± 0.006 |
 
 Static two-year contrasts miss post-pulse reinfection bounce-back (`+9.66` pp prevalence between Year 1 and Year 5), pre-treatment spillover gains in stepped-wedge comparisons (`-9.45` pp by Year 2 before local treatment), and the coordination penalty (`-32.01` pp prevalence and `+10.72` pp participation between coordinated biannual and isolated annual local treatment at Year 5).
+
+## NHEFS smoking cessation and weight (Hernán & Robins)
+
+*Primary source:* Hernán, M. A., & Robins, J. M. (2020). *Causal Inference: What If*. Chapman & Hall/CRC. Public extract: [`causaldata::nhefs`](https://vincentarelbundock.github.io/Rdatasets/doc/causaldata/nhefs.html).
+
+Complete-case analysis of quitting smoking (`qsmk`) on 11-year weight change (`wt82_71`) with covariates `sex`, `race`, `age`, `school`, `smokeintensity`, `smokeyrs`, `exercise`, and `active` (`N = 1{,}566`).
+
+| Estimator | R 4.6.1 | Julia 1.13.4 | Max ``|\text{R} - \text{Julia}|`` |
+|:--|--:|--:|--:|
+| Naive mean contrast | +2.541 kg | +2.541 kg | `2.22e-15` |
+| Stabilised IPW | +3.238 kg | +3.238 kg | `2.94e-13` |
+| Linear g-formula | +3.287 kg | +3.287 kg | `2.00e-14` |
+| CausalTargeted one-step g-comp | — | +3.126 kg (SE `0.545`) | — |
+
+Warmed IPW / g-formula kernels (31 runs on the same arm64 host; Julia ``--threads=1`` against serial R): medians `5.0` / `2.0` ms in R versus `0.44` / `0.22` ms in Julia (~11× / ~9×). These complete-case kernels are small, so absolute times are modest; the single-thread ratios still place the Julia arithmetic on an equal footing with R. An annual `DiscreteTimeCDM` in the companion CDCS scripts contrasts sustained abstinence versus a one-year quit pulse (sustained-versus-continue year-11 weight gain `+3.50` kg under the calibrated drifts). That CDM is parameterised to the observational *order of magnitude* of the IPW contrast, not a fitted epidemiological weight model; the pulse-versus-sustained comparison is structural, not a calibrated forecast. Scripts: [`scripts/showcases/nhefs`](https://github.com/SimonAB/causal-dynamics-book/tree/main/scripts/showcases/nhefs).
+
+## California Proposition 99 (Abadie, Diamond & Hainmueller, 2010)
+
+*Primary paper:* Abadie, A., Diamond, A., & Hainmueller, J. (2010). *JASA*, 105(490), 493–505. [doi:10.1198/jasa.2009.ap08746](https://doi.org/10.1198/jasa.2009.ap08746). Panel: [`synthdid` `california_prop99.csv`](https://raw.githubusercontent.com/synth-inference/synthdid/master/data/california_prop99.csv).
+
+| Estimator | R | Julia (`run_did_2x2` / matching SC) | Max ``|\text{R} - \text{Julia}|`` |
+|:--|--:|--:|--:|
+| 2×2 DiD ATT (1988 vs 2000) | −26.811 packs (SE `2.157`) | −26.811 packs (SE `2.157`) | `1.42e-14` |
+| Synthetic-control post mean gap (1989–2000) | −18.997 packs | −18.997 packs | `6.62e-10` (weights `7.39e-12`) |
+
+Pre-treatment MSPE on packs-per-capita (1970–1988) was `2.91`. Warmed synthetic-control fits on the same arm64 host (11 runs; Julia ``--threads=1`` against serial R): R median `481` ms versus Julia `31.4` ms (~15×). The 2×2 DiD panel is tiny enough that R’s wall-clock timer sits on its floor; we therefore treat DiD as a parity check and report speed for the synthetic-control programme, which is the heavier shared kernel. The synthetic control here is a packs-only projected-gradient fit on the donor pool (no Abadie–Diamond–Hainmueller covariates); the ``≈ −19`` pack post-period gap is in the published ballpark, not a line-for-line `Synth` replication. Scripts: [`scripts/showcases/prop99`](https://github.com/SimonAB/causal-dynamics-book/tree/main/scripts/showcases/prop99).
+
+![DiD SWIG visual grammar for the two-period never-treated contrast](assets/showcases/prop99_did_swig.svg)
+
+## LaLonde NSW and JOBS II (fixture elevations)
+
+Committed fixtures under [`docs/data/`](../data/) are now mirrored as standalone CDCS showcases:
+
+- **LaLonde NSW** ([`scripts/showcases/lalonde`](https://github.com/SimonAB/causal-dynamics-book/tree/main/scripts/showcases/lalonde)): `run_gcomp` ATE on `re78` matches the stress freeze `1018.82` (abs diff `1.7e-3` under seed `44`).
+- **JOBS II mediation** ([`scripts/showcases/jobs_ii`](https://github.com/SimonAB/causal-dynamics-book/tree/main/scripts/showcases/jobs_ii)): `CausalMediation.run_mediation_grid` for `treat → job_seek → depress2` on the first 400 rows of `mediation_jobs.csv`. The present grid reports weak overlap / unsupported-policy status under the default shift encoding; treat it as a fixture elevation and API smoke path, not a polished natural-effects claim.
