@@ -104,14 +104,21 @@ Point-treatment LMTP under baseline confounding uses the DAG below
 figures use the optional DAGMakie bridge.
 
 ```@example home
-using CausalTargeted, CausalDynamics, Graphs, DAGMakie, CairoMakie
+using CausalTargeted, CausalDynamics, DAGMakie, CairoMakie
+nothing # hide
+```
 
-g = DiGraph(3)
-add_edge!(g, 1, 2)  # W → A
-add_edge!(g, 1, 3)  # W → Y
-add_edge!(g, 2, 3)  # A → Y
+```@example home
+g = @dag begin
+    W → A
+    W → Y
+    A → Y
+    exposure = A
+    outcome = Y
+end
 
-fig = plot_backdoor_paths(g, 2, 3; node_labels = ["W", "A", "Y"])
+id = identify(g, TotalEffectQuery(:A, :Y))
+fig = dagfigure_backdoor(g; label_position = :inner)
 fig
 ```
 

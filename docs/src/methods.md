@@ -68,13 +68,20 @@ The identifying DAG for the linear synthetic DGP (`simulate_linear_mtp`) is base
 confounding of a continuous exposure:
 
 ```@example methods-lmtp
-using CausalDynamics, Graphs, DAGMakie, CairoMakie
+using CausalDynamics, DAGMakie, CairoMakie
+nothing # hide
+```
 
-g = DiGraph(3)
-add_edge!(g, 1, 2)  # W → A
-add_edge!(g, 1, 3)  # W → Y
-add_edge!(g, 2, 3)  # A → Y
-fig = plot_with_adjustment_set(g, 2, 3, [1]; node_labels = ["W", "A", "Y"])
+```@example methods-lmtp
+g = @dag begin
+    W → A
+    W → Y
+    A → Y
+    exposure = A
+    outcome = Y
+end
+id = identify(g, TotalEffectQuery(:A, :Y))
+fig = dagfigure_backdoor(g; label_position = :inner)
 fig
 ```
 

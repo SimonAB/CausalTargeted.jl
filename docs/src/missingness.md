@@ -80,12 +80,16 @@ MAR event indicators.
 When identification attaches a missingness certificate,
 
 ```julia
-using CausalDynamics, Graphs
+using CausalDynamics, DAGMakie
 
-g = DiGraph(3)
-add_edge!(g, 1, 2); add_edge!(g, 1, 3); add_edge!(g, 2, 3)
+g = @dag begin
+    W → A
+    W → Y
+    A → Y
+    exposure = A
+    outcome = Y
+end
 id = identify(g, TotalEffectQuery(:A, :Y);
-    node_names = Dict(1 => :W, 2 => :A, 3 => :Y),
     missingness = MissingnessSpec(:Y; regime = :mar, conditioning_set = [:W]),
 )
 mar_set(id)  # [:W]

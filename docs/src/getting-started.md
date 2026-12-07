@@ -20,7 +20,7 @@ Pkg.add("CausalTargeted")  # resolves CausalDynamics from General
 Load plotting backends when you want figures:
 
 ```julia
-using CausalTargeted, CausalDynamics, Graphs, DAGMakie, CairoMakie
+using CausalTargeted, CausalDynamics, DAGMakie, CairoMakie
 ```
 
 Mediation examples additionally need `using CausalMediation`.
@@ -62,23 +62,26 @@ Williams & Díaz (2023, [Observational Studies](https://muse.jhu.edu/article/883
 **Graph.** Baseline confounding of a continuous exposure (`W → A → Y`, `W → Y`).
 
 ```@example lmtp-walk
-using CausalTargeted, CausalDynamics, Graphs, StableRNGs
+using CausalTargeted, CausalDynamics, DAGMakie, CairoMakie, StableRNGs
+nothing # hide
+```
 
-g = DiGraph(3)
-add_edge!(g, 1, 2)  # W → A
-add_edge!(g, 1, 3)  # W → Y
-add_edge!(g, 2, 3)  # A → Y
-names = Dict(1 => :W, 2 => :A, 3 => :Y)
+```@example lmtp-walk
+g = @dag begin
+    W → A
+    W → Y
+    A → Y
+    exposure = A
+    outcome = Y
+end
 
-id = identify(g, TotalEffectQuery(:A, :Y); node_names = names)
+id = identify(g, TotalEffectQuery(:A, :Y))
 id.identifiable, id.adjustment, id.strategy
 ```
 
 **Graph (identification).** Good-control triangle: `W` is adjusted; paths carry no estimates.
 
 ```@example lmtp-walk
-using DAGMakie, CairoMakie
-
 fig, _, _ = dagplot_confounding(["W", "A", "Y"];
     color_by = :adjustment,
     exposure = 2,
@@ -186,11 +189,19 @@ When you already hold an `IdentificationResult`, `plan_mtp` / `execute_estimand`
 keep the certificate on the estimation path:
 
 ```@example plan-walk
-using CausalTargeted, CausalDynamics, Graphs, StableRNGs
+using CausalTargeted, CausalDynamics, DAGMakie, CairoMakie, StableRNGs
+nothing # hide
+```
 
-g = DiGraph(3)
-add_edge!(g, 1, 2); add_edge!(g, 1, 3); add_edge!(g, 2, 3)
-id = identify(g, TotalEffectQuery(:A, :Y); node_names = Dict(1 => :W, 2 => :A, 3 => :Y))
+```@example plan-walk
+g = @dag begin
+    W → A
+    W → Y
+    A → Y
+    exposure = A
+    outcome = Y
+end
+id = identify(g, TotalEffectQuery(:A, :Y))
 
 df, _ = simulate_linear_mtp(180; rng = StableRNG(5))
 estimand = estimand_from_query(TotalEffectQuery(:A, :Y), [:W])
@@ -209,8 +220,6 @@ only(grid.est), plan.certificate.result.strategy
 **Graph (identification).**
 
 ```@example plan-walk
-using DAGMakie, CairoMakie
-
 fig, _, _ = dagplot_confounding(["W", "A", "Y"];
     color_by = :adjustment,
     exposure = 2,
@@ -248,17 +257,22 @@ Implements interventional / stochastic mediation contrasts of Díaz & Hejazi
 supplies nuisances and optional façades once the weak dependency is loaded.
 
 ```@example mediation-walk
-using CausalMediation, CausalTargeted, CausalDynamics, Graphs, StableRNGs
+using CausalMediation, CausalTargeted, CausalDynamics, DAGMakie, CairoMakie, StableRNGs
+nothing # hide
+```
 
-g = DiGraph(4)
-add_edge!(g, 1, 2); add_edge!(g, 1, 3); add_edge!(g, 1, 4)
-add_edge!(g, 2, 3); add_edge!(g, 2, 4); add_edge!(g, 3, 4)
-names = Dict(1 => :W, 2 => :A, 3 => :M, 4 => :Y)
+```@example mediation-walk
+g = @dag begin
+    W → A
+    W → M
+    W → Y
+    A → M → Y
+    A → Y
+    exposure = A
+    outcome = Y
+end
 
-id = identify(
-    g, MediationQuery(:A, :Y, [:M]; effect_kind = :interventional);
-    node_names = names,
-)
+id = identify(g, MediationQuery(:A, :Y, [:M]; effect_kind = :interventional))
 spec = spec_from_identification(id)
 
 df, _ = simulate_continuous_mtp_mediation(200; rng = StableRNG(7))
@@ -272,27 +286,18 @@ res = run_mediation(
     parallel = false,
     rng = StableRNG(8),
 )
-d = decompose(res)
+d = CausalMediation.decompose(res)
 d
 ```
 
 **Graph (identification).** Full mediation DAG; adjust `W` only (`M` is a mediator, not a good control).
 
 ```@example mediation-walk
-using DAGMakie, CairoMakie
-
-g_id = DiGraph(4)
-add_edge!(g_id, 1, 2); add_edge!(g_id, 1, 3); add_edge!(g_id, 1, 4)
-add_edge!(g_id, 2, 3); add_edge!(g_id, 2, 4); add_edge!(g_id, 3, 4)
-layout_id = [
-    Point2f(0.0, 0.0), Point2f(1.2, 0.0), Point2f(2.4, 1.0), Point2f(3.6, 0.0),
-]
-fig, _, _ = dagplot(g_id;
-    layout = layout_id,
-    labels = ["W", "A", "M", "Y"],
+for (name, pos) in zip(("W", "A", "M", "Y"), ((0.0, 0.0), (1.2, 0.0), (2.4, 1.0), (3.6, 0.0)))
+    apply_command!(g, MoveNode(NodeID(name), pos))
+end
+fig, _, _ = dagplot(g;
     color_by = :adjustment,
-    exposure = 2,
-    outcome = 4,
     adjustment = Set([1]),
     edge_routing = Dict(
         (1, 4) => CurvedEdge(bow = 0.18, side = :right),
@@ -423,16 +428,17 @@ fig
 ```@example sequential-walk
 using Graphs: edges, src, dst
 
-g_te = DiGraph(4)
-add_edge!(g_te, 1, 2)  # A₁ → L₁
-add_edge!(g_te, 2, 3)  # L₁ → A₂
-add_edge!(g_te, 1, 4)  # A₁ → Y
-add_edge!(g_te, 3, 4)  # A₂ → Y
-layout = [Point2f(0, 0), Point2f(1.1, 0), Point2f(2.2, 0), Point2f(2.2, -1.3)]
+g_te_state = @dag begin
+    A1 → L1 → A2 → Y
+    A1 → Y
+end
+g_te = derive_graph(g_te_state).graph
+for (name, pos) in zip(("A1", "L1", "A2", "Y"), ((0.0, 0.0), (1.1, 0.0), (2.2, 0.0), (2.2, -1.3)))
+    apply_command!(g_te_state, MoveNode(NodeID(name), pos))
+end
 te_lbl = "TE\n$(round(res.estimate; digits = 2))"
 elookup = Dict((3, 4) => te_lbl)
-fig, _, _ = dagplot(g_te;
-    layout = layout,
+fig, _, _ = dagplot(g_te_state;
     labels = ["A₁", "L₁", "A₂", "Y"],
     edge_routing = Dict((1, 4) => CurvedEdge(bow = 0.16, side = :left)),
     elabels = structural_edge_labels(g_te, [
@@ -649,18 +655,22 @@ c = msm_contrast(res, 2, 1)
 (``W`` confounds ``A`` and every ``Y_t``).
 
 ```@example msm-walk
-using CausalDynamics, Graphs, DAGMakie, CairoMakie
+using CausalDynamics, DAGMakie, CairoMakie
+nothing # hide
+```
 
-g = DiGraph(5)
-add_edge!(g, 1, 2)
-for y in 3:5
-    add_edge!(g, 1, y)
-    add_edge!(g, 2, y)
+```@example msm-walk
+g = @dag begin
+    W → A
+    W → Y1
+    W → Y2
+    W → Y3
+    A → Y1
+    A → Y2
+    A → Y3
+    exposure = A
 end
-ids = identify_repeated_outcomes(
-    g, :A, [:Y1, :Y2, :Y3];
-    node_names = [:W, :A, :Y1, :Y2, :Y3],
-)
+ids = [identify(g, TotalEffectQuery(:A, y)) for y in (:Y1, :Y2, :Y3)]
 all(r -> r.identifiable && Set(r.adjustment) == Set([:W]), ids)
 ```
 
