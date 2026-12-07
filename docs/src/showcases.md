@@ -100,7 +100,7 @@ Pre-treatment MSPE on packs-per-capita (1970–1988) was `2.91`. Warmed syntheti
 
 ## LaLonde NSW and JOBS II (fixture elevations)
 
-Committed fixtures under [`docs/data/`](../data/) are now mirrored as standalone CDCS showcases:
+Committed fixtures under [`docs/data/`](https://github.com/SimonAB/CausalTargeted.jl/tree/main/docs/data) are now mirrored as standalone CDCS showcases:
 
 - **LaLonde NSW** ([`scripts/showcases/lalonde`](https://github.com/SimonAB/causal-dynamics-book/tree/main/scripts/showcases/lalonde)): `run_gcomp` ATE on `re78` matches the stress freeze `1018.82` (abs diff `1.7e-3` under seed `44`).
 - **JOBS II mediation** ([`scripts/showcases/jobs_ii`](https://github.com/SimonAB/causal-dynamics-book/tree/main/scripts/showcases/jobs_ii)): `CausalMediation.run_mediation_grid` for `treat → job_seek → depress2` on the first 400 rows of `mediation_jobs.csv`. The present grid reports weak overlap / unsupported-policy status under the default shift encoding; treat it as a fixture elevation and API smoke path, not a polished natural-effects claim.

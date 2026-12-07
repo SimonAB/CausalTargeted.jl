@@ -73,7 +73,8 @@ flowchart LR
 | [CausalDynamics.jl](https://simonab.github.io/CausalDynamics.jl/dev/) | `identify`, `IdentificationResult`, CDMs ([comparison](https://simonab.github.io/CausalDynamics.jl/dev/comparison/)) |
 | [CausalMediation.jl](https://simonab.github.io/CausalMediation.jl/dev/) | Interventional & natural mediation (TE / NDE / NIE, `moc`, nested MC) |
 | [TMLE.jl](https://github.com/TARGENE/TMLE.jl) | Point-treatment CM / ATE / AIE |
-| [DAGMakie.jl](https://simonab.github.io/DAGMakie.jl/dev/) | Optional DAG figures ([comparison](https://simonab.github.io/DAGMakie.jl/dev/comparison/)) |
+| [DAGMakie.jl](https://simonab.github.io/DAGMakie.jl/dev/) | Optional DAG figures and base `dag_studio` ([comparison](https://simonab.github.io/DAGMakie.jl/dev/comparison/)) |
+| [CausalWorkbench.jl](https://simonab.github.io/CausalWorkbench.jl/dev/) | Interactive browser workbench extending `dag_studio(state, df)` with data falsification and certificate-gated LMTP estimation |
 
 ## What is distinctive here
 

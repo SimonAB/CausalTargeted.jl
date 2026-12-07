@@ -127,7 +127,11 @@ CausalDynamics supplies graphs and identification certificates. CausalTargeted
 fits nuisance models and estimates LMTP, repeated-outcome MSM, DiD and related
 contrasts. [CausalMediation.jl](https://github.com/SimonAB/CausalMediation.jl)
 provides mediation; [DAGMakie.jl](https://github.com/SimonAB/DAGMakie.jl)
-provides causal graph figures. Point-treatment CM/ATE/AIE workflows remain
+provides causal graph figures and the base browser studio (`dag_studio`);
+[CausalWorkbench.jl](https://github.com/SimonAB/CausalWorkbench.jl) extends
+`dag_studio(state, df)` with interactive data falsification and
+certificate-gated LMTP estimation (`estimate_from_workbench`,
+`screen_feasible_additive_shifts`). Point-treatment CM/ATE/AIE workflows remain
 complementary to [TMLE.jl](https://github.com/TARGENE/TMLE.jl).
 
 Finite weight caps, clamped continuous policies and other unsupported score
@@ -272,7 +276,8 @@ upstream in CausalDynamics (`prepare_for_tmle` bridges to TMLE.jl).
 |---------|------|
 | [TMLE.jl](https://github.com/TARGENE/TMLE.jl) | Point-treatment CM / ATE / AIE (TMLE, OSE, C-TMLE) |
 | [CausalDynamics.jl](https://github.com/SimonAB/CausalDynamics.jl) | Graphs and identification certificates (required upstream) |
-| [DAGMakie.jl](https://github.com/SimonAB/DAGMakie.jl) | DAG figures for causal diagrams |
+| [DAGMakie.jl](https://github.com/SimonAB/DAGMakie.jl) | DAG figures and interactive browser DAG Studio (`dag_studio`) |
+| [CausalWorkbench.jl](https://github.com/SimonAB/CausalWorkbench.jl) | Interactive browser workbench extending `dag_studio(state, df)` with data falsification and certificate-gated LMTP estimation |
 | [CausalTables.jl](https://github.com/salbalkus/CausalTables.jl) | SCM-aware tables; often paired with TMLE.jl |
 | [CausalInference.jl](https://github.com/mschauer/CausalInference.jl) | Structure learning and classical graphical criteria |
 

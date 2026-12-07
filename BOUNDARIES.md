@@ -77,6 +77,11 @@ These fitted coefficient variances are not added to EIF uncertainty.
 - Generative duals: `DoSequence` / `Policy`, not `DiscreteTreatmentPolicy`
 - No cohort data, no R parity
 
+## DAGMakie.jl / CausalWorkbench.jl
+
+- `DAGMakie.jl` owns static causal diagram figures, editable `DAGState`, and the base Bonito studio (`dag_studio`)
+- `CausalWorkbench.jl` mounts `dag_studio(state, df)` alongside data falsification and certificate-gated `CausalTargeted.jl` LMTP estimation (`estimate_from_workbench`, `screen_feasible_additive_shifts`), delegating estimation algorithms here
+
 ## Application layers (e.g. Sheep_VaccineCDCS)
 
 - Data merge, registry TOML, dagitty strings from manuscripts
