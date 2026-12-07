@@ -18,6 +18,10 @@ for (or exclude), see [CausalDynamics.jl](https://simonab.github.io/CausalDynami
 | **Estimate effects** | Given data and an adjustment set, what is the effect of shifting an exposure or treatment? | **CausalTargeted.jl** (this package) |
 | **Decompose pathways** | How much of an effect acts directly versus through an intermediate mechanism? | [CausalMediation.jl](https://simonab.github.io/CausalMediation.jl/dev/) |
 
+### Role in the CDCS strata
+
+`CausalTargeted.jl` owns **Observable L2** (interventional) estimation and finite-sample uncertainty within the CDCS three-stratum architecture (Structural, Dynamical, Observable). Rather than discovering graph structure itself, it consumes Structural and Observable certificates (`IdentificationResult`, `SelectionCertificate`, `TransitionPanelSpec`) from `CausalDynamics.jl` as explicit preconditions before fitting estimators. It separates structural identifiability from finite-sample estimability through `inference_status` (`:available`, `:truncated_weights`, `:empty_sample`, `:positivity_violation`), and deliberately avoids inferring unit-level L3 counterfactuals from observational data alone. For the conceptual treatment of strata and Pearl's causal hierarchy, see [*Causal Dynamics of Complex Systems*](https://simonab.github.io/causal-dynamics-book/) and the [Strata × PCH × Packages](https://github.com/SimonAB/causal-dynamics-book/blob/main/packages/DESIGN_PRINCIPLES.md#strata--pch--packages) map.
+
 ## Why modified treatment policies and targeted learning?
 
 Biological exposures are frequently **continuous** (parasite load, hormone
