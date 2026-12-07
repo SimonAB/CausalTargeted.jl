@@ -1,0 +1,37 @@
+{
+    "@context": "https://w3id.org/codemeta/3.0",
+    "type": "SoftwareSourceCode",
+    "applicationCategory": "scientific computing",
+    "programmingLanguage": "julia",
+    "developmentStatus": "active",
+    "codeRepository": "https://github.com/SimonAB/CausalTargeted.jl",
+    "name": "CausalTargeted.jl",
+    "issueTracker": "https://github.com/SimonAB/CausalTargeted.jl/issues",
+    "readme": "https://github.com/SimonAB/CausalTargeted.jl/blob/main/README.md",
+    "buildInstructions": "https://github.com/SimonAB/CausalTargeted.jl/blob/main/README.md",
+    "operatingSystem": [
+        "Linux",
+        "macOS"
+    ],
+    "version": "v0.6.1",
+    "dateModified": "2026-12-07",
+    "identifier": "https://doi.org/10.5281/zenodo.21703329",
+    "license": "https://spdx.org/licenses/MIT",
+    "author": [
+        {
+            "type": "Person",
+            "givenName": "Simon A.",
+            "familyName": "Babayan",
+            "email": "simon.babayan@glasgow.ac.uk",
+            "id": "https://orcid.org/0000-0002-4949-1117"
+        }
+    ],
+    "keywords": [
+        "causal inference",
+        "LMTP",
+        "TMLE",
+        "Super Learner",
+        "semiparametric estimation",
+        "julia"
+    ]
+}
