@@ -122,4 +122,90 @@ using Test
         @test res.intensity.estimate > 0.05
         @test res.presence.hi.covariance_kind == :cluster
     end
+
+    @testset "empty positive-only hurdle sample (issue #50)" begin
+        probe = DataFrame(
+            arm = repeat(["R", "SS"], inner = 6),
+            presence = zeros(12),
+            intensity = fill(missing, 12),
+        )
+        r = run_two_part_discrete_lmtp_contrast(
+            probe, :arm;
+            presence = :presence,
+            intensity = :intensity,
+            arm_hi = "SS",
+            arm_ref = "R",
+            levels = ["R", "SS"],
+            learners_outcome = (:glm, :mean),
+            folds = 2,
+            rng = StableRNG(50),
+        )
+        @test r.presence.n == 12
+        @test isfinite(r.presence.estimate)
+        @test r.intensity.n == 0
+        @test isnan(r.intensity.estimate)
+        @test isnan(r.intensity.se)
+        @test isnan(r.intensity.lower)
+        @test isnan(r.intensity.upper)
+        @test r.intensity.inference_status === :empty_sample
+        @test !r.intensity.hi.positivity.ok
+        @test !r.intensity.ref.positivity.ok
+
+        single = run_two_part_discrete_lmtp(
+            probe, :arm;
+            presence = :presence,
+            intensity = :intensity,
+            policy = DiscreteTreatmentPolicy(; levels = ["R", "SS"], static = "SS"),
+            learners_outcome = (:glm, :mean),
+            folds = 2,
+            rng = StableRNG(51),
+        )
+        @test single.n_intensity == 0
+        @test isnan(single.intensity.estimate)
+        @test isnan(single.intensity.se)
+        @test single.intensity.inference_status === :empty_sample
+        @test !single.intensity.positivity.ok
+
+        boot = bootstrap_two_part_discrete_lmtp_contrast(
+            probe, :arm;
+            presence = :presence,
+            intensity = :intensity,
+            arm_hi = "SS",
+            arm_ref = "R",
+            levels = ["R", "SS"],
+            B = 5,
+            folds = 2,
+            learners_outcome = (:glm, :mean),
+            rng = StableRNG(52),
+        )
+        @test boot.intensity.n_success == 0
+        @test isnan(boot.intensity.se)
+        @test isnan(boot.intensity.lower)
+        @test isnan(boot.intensity.upper)
+    end
+
+    @testset "one arm with no positive observations (issue #50)" begin
+        probe_one_arm = DataFrame(
+            arm = repeat(["R", "SS"], inner = 6),
+            presence = vcat(zeros(6), ones(6)),
+            intensity = vcat(fill(missing, 6), [1.1, 1.4, 1.2, 1.6, 1.3, 1.5]),
+        )
+        r = run_two_part_discrete_lmtp_contrast(
+            probe_one_arm, :arm;
+            presence = :presence,
+            intensity = :intensity,
+            arm_hi = "SS",
+            arm_ref = "R",
+            levels = ["R", "SS"],
+            learners_outcome = (:glm, :mean),
+            folds = 2,
+            rng = StableRNG(53),
+        )
+        @test r.presence.n == 12
+        @test isfinite(r.presence.estimate)
+        @test r.intensity.n == 6
+        @test r.intensity.inference_status !== :trivial
+        @test !r.intensity.ref.positivity.ok
+        @test isnan(r.intensity.se)
+    end
 end

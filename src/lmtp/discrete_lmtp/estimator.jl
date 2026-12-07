@@ -402,6 +402,32 @@ function run_discrete_lmtp(
     )
     a_policy = _factorise_treatment(apply_discrete_policy(prep.a, prep.W, policy))
     policy_support = _discrete_policy_support(prep.a, prep.W, policy)
+    if prep.n == 0
+        empty_score = Float64[]
+        cluster_result = prep.cluster_ids === nothing ? NamedTuple() : (
+            covariance_kind = :cluster,
+            cluster = prep.cluster_ids,
+            inference_df = NaN,
+            n_clusters = 0,
+        )
+        return with_missingness(merge((;
+            estimate = NaN, se = NaN, lower = NaN, upper = NaN,
+            ic = empty_score, point_score = copy(empty_score),
+            estimator = estimator, targeting_weight = NaN, epochs = 0,
+            psi1 = NaN, psi0 = NaN,
+            trunc = weight_truncation ? trunc : Inf,
+            inference_status = :empty_sample,
+            targeting_diagnostics = (
+                score_policy1 = NaN, score_policy0 = NaN,
+                score_norm_policy1 = NaN, score_norm_policy0 = NaN,
+                score_combined_norm = NaN, mean_abs_residual = NaN,
+                mean_h1 = NaN, mean_h0 = NaN, targeting_ok = false,
+            ),
+            positivity = discrete_positivity(prep.a, a_policy),
+            policy = policy,
+            n_changed = 0,
+        ), cluster_result), prep.miss_meta)
+    end
     if all(string.(a_policy) .== string.(prep.a))
         zero_score = zeros(prep.n)
         cluster_result = prep.cluster_ids === nothing ? NamedTuple() : (
@@ -511,6 +537,37 @@ function run_discrete_lmtp_contrast(
     )
     a_hi = _factorise_treatment(apply_discrete_policy(prep.a, prep.W, pol_hi))
     a_ref = _factorise_treatment(apply_discrete_policy(prep.a, prep.W, pol_ref))
+    if prep.n == 0
+        empty_score = Float64[]
+        pos_hi = discrete_positivity(prep.a, a_hi)
+        pos_ref = discrete_positivity(prep.a, a_ref)
+        unfit_empty(pos, policy) = (
+            estimate = NaN, se = NaN, lower = NaN, upper = NaN,
+            ic = Float64[], point_score = Float64[],
+            inference_status = :empty_sample, positivity = pos, policy = policy,
+        )
+        hi = unfit_empty(pos_hi, pol_hi)
+        ref = unfit_empty(pos_ref, pol_ref)
+        cluster_result = prep.cluster_ids === nothing ? NamedTuple() : (
+            covariance_kind = :cluster,
+            cluster = prep.cluster_ids,
+            inference_df = NaN,
+            n_clusters = 0,
+        )
+        return merge((;
+            estimate = NaN, se = NaN, lower = NaN, upper = NaN,
+            arm_hi = arm_hi, arm_ref = arm_ref,
+            contrast = string(arm_hi, "_vs_", arm_ref),
+            ic = empty_score, point_score = copy(empty_score),
+            covariance_kind = prep.cluster_ids === nothing ? :unit : :cluster,
+            nuisance_fit_counts = (outcome_model_fits = 0, treatment_model_fits = 0),
+            inference_status = :empty_sample,
+            inference_df = NaN,
+            n_clusters = 0,
+            hi = hi, ref = ref,
+            positivity = (ok = false, hi = pos_hi, ref = pos_ref),
+        ), cluster_result)
+    end
     if all(string.(a_hi) .== string.(a_ref))
         zero_score = zeros(prep.n)
         pos_hi = discrete_positivity(prep.a, a_hi)

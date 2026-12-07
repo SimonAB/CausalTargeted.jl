@@ -209,7 +209,7 @@ function discrete_positivity(a_obs::AbstractVector, a_policy::AbstractVector)
         n_observed_levels = length(observed),
         n_policy_levels = length(assigned),
         empty_support = missing_support,
-        ok = isempty(missing_support),
+        ok = !isempty(a_obs) && isempty(missing_support),
     )
 end
 
