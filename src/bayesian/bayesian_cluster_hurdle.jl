@@ -1,28 +1,32 @@
 # Two-part hierarchical Bayesian hurdle model (Bernoulli-logit presence +
-# zero-truncated Poisson / NB2 positive intensity).
+# zero-truncated Poisson / NB2 or log-normal positive intensity).
 
 """
-    ClusterHurdlePrior(; presence::ClusterLogisticPrior, intensity::ClusterCountPrior)
+    ClusterHurdlePrior(; presence::ClusterLogisticPrior,
+        intensity::Union{ClusterCountPrior, ClusterGaussianPrior})
 
 Explicit two-part hierarchical hurdle prior combining a presence-part
-`ClusterLogisticPrior` and a positive-intensity `ClusterCountPrior`.
+`ClusterLogisticPrior` and a positive-intensity `ClusterCountPrior` (for
+`family = :poisson` or `:nb2`) or `ClusterGaussianPrior` (for `family = :lognormal`).
 """
 struct ClusterHurdlePrior
     presence::ClusterLogisticPrior
-    intensity::ClusterCountPrior
+    intensity::Union{ClusterCountPrior, ClusterGaussianPrior}
 end
 
-ClusterHurdlePrior(; presence::ClusterLogisticPrior, intensity::ClusterCountPrior) =
+ClusterHurdlePrior(; presence::ClusterLogisticPrior,
+        intensity::Union{ClusterCountPrior, ClusterGaussianPrior}) =
     ClusterHurdlePrior(presence, intensity)
 
 """
 Typed two-part hierarchical hurdle fit combining a Bernoulli-logit presence fit
-(`BayesianClusterLogisticFit`) and a zero-truncated count intensity fit
-(`BayesianClusterCountFit`).
+(`BayesianClusterLogisticFit`) and a positive-intensity fit
+(`BayesianClusterCountFit` for `:poisson`/`:nb2`, or `BayesianClusterGCompFit`
+on `log(y) - offset` for `:lognormal`).
 """
 struct BayesianClusterHurdleFit
     presence_fit::BayesianClusterLogisticFit
-    intensity_fit::BayesianClusterCountFit
+    intensity_fit::Union{BayesianClusterCountFit, BayesianClusterGCompFit}
     family::Symbol
     status::Symbol
     converged::Bool
@@ -41,14 +45,15 @@ end
         identification=nothing, handle_missing=:error, maxiter=1000,
         tol=1e-8, standardize=true, offset=nothing)
 
-Fit a two-part hierarchical Bayesian hurdle model for zero-inflated counts:
+Fit a two-part hierarchical Bayesian hurdle model for zero-inflated outcomes:
 Part 1 fits binary presence `I(Y > 0)` via `fit_bayesian_cluster_logistic`, and
-Part 2 fits positive intensity `Y | Y > 0` via `fit_bayesian_cluster_count`
-with `zero_truncated = true` (`family = :poisson` or `:nb2`).
+Part 2 fits positive intensity `Y | Y > 0` via:
+- `fit_bayesian_cluster_count` with `zero_truncated = true` (`family = :poisson` or `:nb2`, requiring `ClusterCountPrior` and non-negative integer counts), or
+- `fit_bayesian_cluster_gcomp` on `log(Y) - offset` (`family = :lognormal`, requiring `ClusterGaussianPrior` and non-negative finite real outcomes).
 
 When `offset` is provided (a column `Symbol` or finite numeric vector of log
-exposure / effort), it is added to the linear predictor `η = X * β + b[cluster] + offset`
-of the positive-intensity count model while keeping binary presence un-offset.
+exposure / effort), it shifts the linear predictor `η = X * β + b[cluster] + offset`
+of the positive-intensity model while keeping binary presence un-offset.
 """
 function fit_bayesian_cluster_hurdle(data::AbstractDataFrame, outcome::Symbol,
         treatment::Symbol, covariates::AbstractVector{Symbol};
@@ -56,7 +61,15 @@ function fit_bayesian_cluster_hurdle(data::AbstractDataFrame, outcome::Symbol,
         basis = nothing, identification = nothing, handle_missing::Symbol = :error,
         maxiter::Integer = 1000, tol::Real = 1e-8, standardize::Bool = true,
         offset::Union{Nothing, Symbol, AbstractVector{<:Real}} = nothing)
-    family in (:poisson, :nb2) || throw(ArgumentError("family must be :poisson or :nb2"))
+    family in (:poisson, :nb2, :lognormal) ||
+        throw(ArgumentError("family must be :poisson, :nb2, or :lognormal"))
+    if family === :lognormal
+        prior.intensity isa ClusterGaussianPrior || throw(ArgumentError(
+            "family = :lognormal requires prior.intensity to be a ClusterGaussianPrior"))
+    else
+        prior.intensity isa ClusterCountPrior || throw(ArgumentError(
+            "family = :$family requires prior.intensity to be a ClusterCountPrior"))
+    end
     _validate_requested_columns(data, [outcome, cluster])
     observed = findall(!ismissing, data[!, outcome])
     length(observed) == nrow(data) || handle_missing == :mar || throw(ArgumentError(
@@ -71,6 +84,10 @@ function fit_bayesian_cluster_hurdle(data::AbstractDataFrame, outcome::Symbol,
         v = data[i, outcome]
         if ismissing(v)
             pres_col[i] = missing
+        elseif family === :lognormal
+            (v isa Real && isfinite(v) && v >= 0) ||
+                throw(ArgumentError("lognormal hurdle outcome must be non-negative finite real values"))
+            pres_col[i] = v > 0 ? 1 : 0
         else
             (v isa Real && isfinite(v) && isinteger(v) && v >= 0) ||
                 throw(ArgumentError("hurdle outcome must be non-negative integer counts"))
@@ -83,16 +100,25 @@ function fit_bayesian_cluster_hurdle(data::AbstractDataFrame, outcome::Symbol,
     !isempty(pos_in_obs) || throw(ArgumentError("hurdle fitting requires at least one positive outcome"))
     pos_rows = observed[pos_in_obs]
     df_pos = data[pos_rows, :]
-    int_offset = offset === nothing ? nothing :
-        (offset isa Symbol ? offset : off.values[pos_in_obs])
 
     pres_fit = fit_bayesian_cluster_logistic(df_pres, outcome, treatment, covariates;
         cluster, prior = prior.presence, basis, identification, handle_missing,
         maxiter, tol, standardize)
-    int_fit = fit_bayesian_cluster_count(df_pos, outcome, treatment, covariates;
-        cluster, prior = prior.intensity, family, zero_truncated = true,
-        basis, identification, handle_missing = :error, maxiter, tol, standardize,
-        offset = int_offset)
+    int_fit = if family === :lognormal
+        df_pos[!, outcome] = Float64[
+            log(Float64(data[pos_rows[k], outcome])) - off.values[pos_in_obs[k]]
+            for k in eachindex(pos_rows)]
+        fit_bayesian_cluster_gcomp(df_pos, outcome, treatment, covariates;
+            cluster, prior = prior.intensity, basis, identification,
+            handle_missing = :error, maxiter, tol, standardize)
+    else
+        int_offset = offset === nothing ? nothing :
+            (offset isa Symbol ? offset : off.values[pos_in_obs])
+        fit_bayesian_cluster_count(df_pos, outcome, treatment, covariates;
+            cluster, prior = prior.intensity, family, zero_truncated = true,
+            basis, identification, handle_missing = :error, maxiter, tol, standardize,
+            offset = int_offset)
+    end
 
     converged = pres_fit.converged && int_fit.converged
     status = converged ? :converged : :maxiter_reached
@@ -110,6 +136,90 @@ function fit_bayesian_cluster_hurdle(data::AbstractDataFrame, outcome::Symbol,
         prior, outcome, treatment, covs, cluster, off.column, metadata)
 end
 
+@inline _marginal_lognormal_mean(η::Float64, σ2_tot::Float64) =
+    exp(clamp(η + 0.5 * σ2_tot, -50.0, 50.0))
+
+function _sample_lognormal_global_draws(fit::BayesianClusterGCompFit, S::Int,
+        rng::AbstractRNG, use_student_t::Bool)
+    if use_student_t
+        prop = _draw_student_t_logistic_proposal(
+            fit.block_state, fit.cluster_shape, fit.cluster_scale, S, rng)
+        μ_leps = log(fit.residual_scale) - SpecialFunctions.digamma(fit.residual_shape)
+        sd_leps = 1.25 * sqrt(SpecialFunctions.trigamma(fit.residual_shape))
+        t_eps = LocationScale(μ_leps, sd_leps, TDist(7.0))
+        log_σ2_eps_draws = [rand(rng, t_eps) for _ in 1:S]
+        σ2_eps_draws = exp.(log_σ2_eps_draws)
+        log_q = prop.log_q .+ [logpdf(t_eps, log_σ2_eps_draws[s]) for s in 1:S]
+        return (; beta_draws = prop.beta_draws, σ2_eps_draws,
+            σ2_b_draws = prop.σ2_b_draws,
+            log_σ2_eps_draws, log_σ2_b_draws = prop.log_σ2_b_draws, log_q)
+    end
+    p = length(fit.posterior_mean)
+    Zβ = randn(rng, p, S)
+    ldiv!(fit.block_state.beta_precision_chol.U, Zβ)
+    beta_draws = Zβ .+ fit.posterior_mean
+    σ2_eps_draws = [rand(rng, InverseGamma(fit.residual_shape, fit.residual_scale)) for _ in 1:S]
+    σ2_b_draws = [rand(rng, InverseGamma(fit.cluster_shape, fit.cluster_scale)) for _ in 1:S]
+    return (; beta_draws, σ2_eps_draws, σ2_b_draws,
+        log_σ2_eps_draws = log.(σ2_eps_draws),
+        log_σ2_b_draws = log.(σ2_b_draws),
+        log_q = Float64[])
+end
+
+@inline function _hurdle_intensity_params(d2, s::Int, marginalize::Bool, ::Val{:lognormal})
+    σ2_tot = d2.σ2_eps_draws[s] + (marginalize ? d2.σ2_b_draws[s] : 0.0)
+    return (σ2_tot, 1.0)
+end
+
+@inline function _hurdle_intensity_params(d2, s::Int, marginalize::Bool, ::Val{F}) where {F}
+    σ2 = marginalize ? sqrt(d2.σ2_b_draws[s]) : 0.0
+    θs = F === :nb2 ? exp(d2.log_disp_draws[s]) : 1.0
+    return (σ2, θs)
+end
+
+@inline _hurdle_intensity_mean(η2::Float64, p1::Float64, p2::Float64, ::Val{:lognormal}) =
+    _marginal_lognormal_mean(η2, p1)
+
+@inline _hurdle_intensity_mean(η2::Float64, p1::Float64, p2::Float64, ::Val{F}) where {F} =
+    _marginal_count_mean(η2, p1, F, p2, true)
+
+function _accumulate_hurdle_draws!(all_draws::Matrix{Float64},
+        η1_obs::Matrix{Float64}, η2_obs::Matrix{Float64},
+        η1_pols::Vector{Matrix{Float64}}, η2_pols::Vector{Matrix{Float64}},
+        w::Vector{Float64}, d1, d2, marginalize_random_effects::Bool, fam::Val)
+    n_target, S = size(η1_obs)
+    m = length(η1_pols)
+    @inbounds for s in 1:S
+        σ1 = marginalize_random_effects ? sqrt(d1.σ2_b_draws[s]) : 0.0
+        p1_int, p2_int = _hurdle_intensity_params(d2, s, marginalize_random_effects, fam)
+        obs_p = 0.0; obs_int = 0.0; obs_ov = 0.0
+        for i in 1:n_target
+            pi_ = _marginal_logistic_prob(η1_obs[i, s], σ1)
+            mi_ = _hurdle_intensity_mean(η2_obs[i, s], p1_int, p2_int, fam)
+            wi = w[i]
+            obs_p += wi * pi_
+            obs_int += wi * mi_
+            obs_ov += wi * (pi_ * mi_)
+        end
+        for j in 1:m
+            p_mat = η1_pols[j]; i_mat = η2_pols[j]
+            pol_p = 0.0; pol_int = 0.0; pol_ov = 0.0
+            for i in 1:n_target
+                pi_ = _marginal_logistic_prob(p_mat[i, s], σ1)
+                mi_ = _hurdle_intensity_mean(i_mat[i, s], p1_int, p2_int, fam)
+                wi = w[i]
+                pol_p += wi * pi_
+                pol_int += wi * mi_
+                pol_ov += wi * (pi_ * mi_)
+            end
+            all_draws[j, s] = pol_ov - obs_ov
+            all_draws[m + j, s] = pol_p - obs_p
+            all_draws[2 * m + j, s] = pol_int - obs_int
+        end
+    end
+    return all_draws
+end
+
 function _slice_hurdle_part(μ, sd, lo, hi, mc, cov_full, rng_idx)
     return (; mean = μ[rng_idx], sd = sd[rng_idx], lower = lo[rng_idx],
         upper = hi[rng_idx], mcse = mc[rng_idx],
@@ -123,9 +233,13 @@ end
         correction=:none, marginalize_random_effects=true, offset=nothing)
 
 Joint marginal `:policy_vs_observed` contrasts from a fitted two-part
-hierarchical hurdle model, returning `overall` (combined expected count
+hierarchical hurdle model, returning `overall` (combined expected outcome
 contrast), `presence` (binary prevalence contrast), and `intensity`
 (positive-part intensity contrast) evaluated on shared posterior draws.
+
+For `family = :lognormal`, positive-part expectations use the exact log-normal
+back-transformation `exp(η₂ + 0.5 * σ²)` with `σ² = σ_ε² + σ_{b,2}²` (or `σ_ε²`
+when `marginalize_random_effects = false`).
 
 When `offset` is provided (or inferred from `target[!, fit.offset]` when
 `offset === nothing`), it shifts the positive-intensity linear predictor while
@@ -176,7 +290,10 @@ function bayesian_policy_contrast(fit::BayesianClusterHurdleFit, target::Abstrac
         d1 = (; beta_draws = Z1 .+ pf.posterior_mean, σ2_b_draws = s2_1,
             log_σ2_b_draws = log.(s2_1), log_q = Float64[])
     end
-    d2 = _sample_count_global_draws(inf, S, rng, use_t)
+    is_lognormal = fit.family === :lognormal
+    d2 = is_lognormal ?
+        _sample_lognormal_global_draws(inf, S, rng, use_t) :
+        _sample_count_global_draws(inf, S, rng, use_t)
 
     η1_obs = X1_obs * d1.beta_draws
     η2_obs = off_res.mode === :zero ? X2_obs * d2.beta_draws :
@@ -188,44 +305,22 @@ function bayesian_policy_contrast(fit::BayesianClusterHurdleFit, target::Abstrac
 
     # Stack [overall (1:m); presence (m+1:2m); intensity (2m+1:3m)]
     all_draws = Matrix{Float64}(undef, 3 * m, S)
-    @inbounds for s in 1:S
-        σ1 = marginalize_random_effects ? sqrt(d1.σ2_b_draws[s]) : 0.0
-        σ2 = marginalize_random_effects ? sqrt(d2.σ2_b_draws[s]) : 0.0
-        θs = inf.family === :nb2 ? exp(d2.log_disp_draws[s]) : 1.0
-        obs_p = 0.0; obs_int = 0.0; obs_ov = 0.0
-        for i in 1:n_target
-            pi_ = _marginal_logistic_prob(η1_obs[i, s], σ1)
-            mi_ = _marginal_count_mean(η2_obs[i, s], σ2, inf.family, θs, true)
-            wi = w[i]
-            obs_p += wi * pi_
-            obs_int += wi * mi_
-            obs_ov += wi * (pi_ * mi_)
-        end
-        for j in 1:m
-            p_mat = η1_pols[j]; i_mat = η2_pols[j]
-            pol_p = 0.0; pol_int = 0.0; pol_ov = 0.0
-            for i in 1:n_target
-                pi_ = _marginal_logistic_prob(p_mat[i, s], σ1)
-                mi_ = _marginal_count_mean(i_mat[i, s], σ2, inf.family, θs, true)
-                wi = w[i]
-                pol_p += wi * pi_
-                pol_int += wi * mi_
-                pol_ov += wi * (pi_ * mi_)
-            end
-            all_draws[j, s] = pol_ov - obs_ov
-            all_draws[m + j, s] = pol_p - obs_p
-            all_draws[2 * m + j, s] = pol_int - obs_int
-        end
-    end
+    _accumulate_hurdle_draws!(all_draws, η1_obs, η2_obs, η1_pols, η2_pols,
+        w, d1, d2, marginalize_random_effects, Val(fit.family))
 
     if correction === :psis
         log_ratios = Vector{Float64}(undef, S)
         @inbounds for s in 1:S
             lp1 = _marginal_cluster_logistic_log_posterior(pf.layout_raw, pf.prior,
                 view(d1.beta_draws, :, s), d1.log_σ2_b_draws[s])
-            lp2 = _marginal_cluster_count_log_posterior(inf.layout_raw, inf.prior,
-                inf.family, true, view(d2.beta_draws, :, s),
-                d2.log_σ2_b_draws[s], d2.log_disp_draws[s])
+            lp2 = if is_lognormal
+                _marginal_cluster_log_posterior(inf.stats_raw, inf.prior,
+                    view(d2.beta_draws, :, s), d2.log_σ2_eps_draws[s], d2.log_σ2_b_draws[s])
+            else
+                _marginal_cluster_count_log_posterior(inf.layout_raw, inf.prior,
+                    inf.family, true, view(d2.beta_draws, :, s),
+                    d2.log_σ2_b_draws[s], d2.log_disp_draws[s])
+            end
             log_ratios[s] = (lp1 - d1.log_q[s]) + (lp2 - d2.log_q[s])
         end
         pr = _psis_weighted_summary(all_draws, log_ratios; level = Float64(level))

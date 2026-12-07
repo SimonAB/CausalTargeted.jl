@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-07
+
+### Added
+
+- **Log-normal positive-intensity hurdle family (#51):**
+  `fit_bayesian_cluster_hurdle` now supports `family = :lognormal` (modelling
+  `log(y) - offset` via `fit_bayesian_cluster_gcomp` with
+  `exp(η + 0.5 * σ²)` back-transformation on shared posterior draws, supporting
+  `offset`, `:psis`, and joint `overall` / `presence` / `intensity` contrasts).
+- **Explicit permutation scope (#52):** `cluster_permutation_contrast` now
+  accepts `permutation_scope = :global | :pairwise` and records
+  `permutation_scope`, `min_attainable_p_value`, and `min_p_exceeds_alpha` in
+  `ClusterPermutationResult.metadata`.
+- **Analytic IPCW-augmented EIF variance & empty-baseline fast path (#53):**
+  `run_discrete_lmtp`, `run_discrete_lmtp_contrast`, and
+  `run_two_part_discrete_lmtp_contrast` now return valid unit and
+  cluster-robust analytic SEs/CIs (`inference_status = :available`) under
+  `handle_missing = :ipcw` / `:ipcw_impute` (when `weight_truncation = false`
+  and positivity holds), plus an exact empty-baseline (`isempty(baseline)`)
+  fast path avoiding cross-fitted SuperLearner / `NNloglik` instability.
+
 ## [0.7.0] - 2026-12-07
 
 ### Added

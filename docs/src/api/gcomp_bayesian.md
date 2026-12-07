@@ -100,11 +100,13 @@ fit_bayesian_cluster_logistic
 ## Hierarchical Bayesian count & hurdle g-computation
 
 Fits one-level random-intercept Poisson, negative binomial (NB2), and two-part
-hurdle models via weighted Schur-complement structured Laplace–Gaussian VI (zero
-dense ``N \times N`` or ``K \times K`` allocations). Marginal policy contrasts
-integrate over ``b_k \sim \mathrm{Normal}(0, \sigma_b^2)`` via exact log-normal
-expectation (`exp(η + 0.5 σ_b²)`) for standard counts and 25-node Gauss–Hermite
-quadrature for presence and zero-truncated intensity.
+hurdle models (`:poisson`, `:nb2`, and `:lognormal`) via weighted
+Schur-complement structured Laplace–Gaussian VI (zero dense ``N \times N`` or
+``K \times K`` allocations). Marginal policy contrasts integrate over
+``b_k \sim \mathrm{Normal}(0, \sigma_b^2)`` via exact log-normal expectation
+(`exp(η + 0.5 σ_b²)`) for standard counts, `exp(η + 0.5 (σ_ε² + σ_b²))` for
+log-normal positive intensity, and 25-node Gauss–Hermite quadrature for
+presence and zero-truncated count intensity.
 
 ```@docs
 ClusterCountPrior

@@ -10,7 +10,6 @@ function _discrete_inference_status(
 )
     !positivity.ok && return :positivity_violation
     imputed_covariates && return :unsupported_covariate_imputation
-    ipcw && return :unsupported_ipcw
     weight_truncation && return :truncated_weights
     return :available
 end
@@ -84,6 +83,89 @@ function _counterfactual_frame(df::DataFrame, trt::Symbol, a_cf)
     return out
 end
 
+function _safe_outcome_vector(
+    df::DataFrame,
+    outcome::Symbol,
+    obs_mask::BitVector,
+)
+    obs_indices = findall(obs_mask)
+    isempty(obs_indices) && throw(ArgumentError("outcome :$outcome has no observed rows"))
+    y_obs = Float64.(df[obs_indices, outcome])
+    y = fill(y_obs[1], nrow(df))
+    y[obs_indices] .= y_obs
+    return y, y_obs, obs_indices
+end
+
+function _empty_baseline_discrete_components(
+    prep,
+    outcome::Symbol,
+    policies::Vector{<:AbstractVector};
+    family_outcome::Symbol = :gaussian,
+    trunc::Real = 10.0,
+    weight_truncation::Bool = true,
+)
+    isempty(policies) && throw(ArgumentError("at least one policy is required"))
+    n = prep.n
+    a = prep.a
+    obs_mask = prep.obs_mask
+    y, y_obs, obs_indices = _safe_outcome_vector(prep.analysis, outcome, obs_mask)
+    a_obs = a[obs_indices]
+    global_mean = mean(y_obs)
+
+    arm_mean = Dict{String, Float64}()
+    arm_obs_count = Dict{String, Int}()
+    arm_obs_prob = Dict{String, Float64}()
+    for lev in unique(string.(a))
+        idx_all = findall(v -> string(v) == lev, a)
+        idx_obs = [i for i in idx_all if obs_mask[i]]
+        n_arm_obs = length(idx_obs)
+        arm_obs_count[lev] = n_arm_obs
+        if n_arm_obs > 0
+            arm_mean[lev] = mean(y[idx_obs])
+            arm_obs_prob[lev] = n_arm_obs / length(idx_all)
+        else
+            arm_mean[lev] = global_mean
+            arm_obs_prob[lev] = 0.0
+        end
+    end
+
+    Q_obs = Float64[arm_mean[string(a[i])] for i in 1:n]
+    H0 = zeros(n)
+    for i in obs_indices
+        p_r = arm_obs_prob[string(a[i])]
+        p_r > 0.0 && (H0[i] = 1.0 / p_r)
+    end
+
+    a_str = string.(a)
+    return [let policy = policies[j]
+        target_level = string(first(policy))
+        all(v -> string(v) == target_level, policy) || throw(ArgumentError(
+            "empty-baseline fast path requires static arm policies",
+        ))
+        identity_flag = all(==(target_level), a_str)
+        pos = discrete_positivity(a_obs, policy)
+        n_star_obs = get(arm_obs_count, target_level, 0)
+        q_arm = fill(get(arm_mean, target_level, global_mean), n)
+        h_arm = zeros(n)
+        if n_star_obs > 0
+            weight_arm = n / n_star_obs
+            for i in obs_indices
+                if a_str[i] == target_level
+                    h_arm[i] = weight_arm
+                end
+            end
+        end
+        (
+            n = n, y = y, Q_obs = Q_obs, Q1 = q_arm, Q0 = copy(Q_obs),
+            H1 = h_arm, H0 = H0, trunc = weight_truncation ? trunc : Inf,
+            positivity = pos, density_ratio = :arm_stratified, clamp_aware = false,
+            family_outcome = family_outcome,
+            inference_status = identity_flag ? :trivial :
+                _discrete_inference_status(pos, weight_truncation, prep.has_ipcw, false),
+        )
+    end for j in eachindex(policies)]
+end
+
 """
     _shared_fold_discrete_lmtp_policies(df, trt, outcome, covariates, policies, folds, rng; ...) -> Vector
 
@@ -109,10 +191,13 @@ function _shared_fold_discrete_lmtp_policies(
     fold_sets = nothing,
     cluster_ids::Union{Nothing, AbstractVector} = nothing,
     policy_supports::Union{Nothing, AbstractVector} = nothing,
+    obs_mask::BitVector = trues(nrow(df)),
+    has_ipcw::Bool = !all(obs_mask),
 )
     isempty(policies) && throw(ArgumentError("at least one policy is required"))
     n = nrow(df)
-    y = collect(Float64, df[!, outcome])::Vector{Float64}
+    length(obs_mask) == n || throw(ArgumentError("obs_mask length must match nrow(df)"))
+    y, _, obs_indices = _safe_outcome_vector(df, outcome, obs_mask)
     a = collect(df[!, trt])
     levels = unique(vcat(a, reduce(vcat, policies)))
     try
@@ -134,24 +219,46 @@ function _shared_fold_discrete_lmtp_policies(
     Q_obs = zeros(n)
     Q_policies = [zeros(n) for _ in policies]
     H_policies = [ones(n) for _ in policies]
+    p_obs = ones(n)
+    p_floor = weight_truncation ? (1.0 / max(Float64(trunc), 1.0)) : 1e-6
     a_str = string.(a)
     identity_flags = [all(string.(p) .== a_str) for p in policies]
     fold_sets === nothing && (fold_sets = crossfit_indices(n, folds, rng; cluster = cluster_ids))
     for test_idx in fold_sets
         train_idx = _complement_indices(n, test_idx)
+        train_obs_idx = has_ipcw ? [i for i in train_idx if obs_mask[i]] : train_idx
+        isempty(train_obs_idx) && (train_obs_idx = obs_indices)
+        train_y = df[train_obs_idx, :]
         train = df[train_idx, :]
         test = df[test_idx, :]
         sl_y = fit_super_learner(
-            design_matrix(outcome_schema, train), y[train_idx];
+            design_matrix(outcome_schema, train_y), y[train_obs_idx];
             learners = learners_outcome, family = family_outcome, rng = rng,
         )
         Q_obs[test_idx] = predict_super_learner(sl_y, design_matrix(outcome_schema, test))
+        if has_ipcw
+            r_train = Float64.(obs_mask[train_idx])
+            if all(==(1.0), r_train)
+                p_obs[test_idx] .= 1.0
+            elseif all(iszero, r_train)
+                p_obs[test_idx] .= clamp(mean(Float64.(obs_mask)), p_floor, 1.0)
+            else
+                sl_r = fit_super_learner(
+                    design_matrix(outcome_schema, train), r_train;
+                    learners = learners_trt, family = :binomial,
+                    metalearner = :invmse, rng = rng,
+                )
+                p_r_raw = predict_super_learner(sl_r, design_matrix(outcome_schema, test))
+                p_obs[test_idx] = clamp.(p_r_raw, p_floor, 1.0)
+            end
+        end
+        ipcw_factor_test = has_ipcw ? (Float64.(obs_mask[test_idx]) ./ p_obs[test_idx]) : ones(length(test_idx))
         W_tr = Matrix{Float64}(W[train_idx, :])
         W_te = Matrix{Float64}(W[test_idx, :])
         for j in eachindex(policies)
             if identity_flags[j]
                 Q_policies[j][test_idx] = Q_obs[test_idx]
-                H_policies[j][test_idx] .= 1.0
+                H_policies[j][test_idx] .= ipcw_factor_test
                 continue
             end
             policy = policies[j]
@@ -172,22 +279,25 @@ function _shared_fold_discrete_lmtp_policies(
                 learners = learners_trt, rng = rng,
             )
             sup = policy_supports === nothing ? nothing : policy_supports[j]
-            H_policies[j][test_idx] = _ratio_from_discrete_classifier(
+            h_trt = _ratio_from_discrete_classifier(
                 clf, a[test_idx], W_te, levels;
                 trunc = trunc, mtp = mtp, a_policy = policy[test_idx],
                 support_mask = sup === nothing ? nothing : sup[test_idx],
                 weight_truncation = weight_truncation,
             )
+            H_policies[j][test_idx] = ipcw_factor_test .* h_trt
         end
     end
-    return [let pos = discrete_positivity(a, policies[j])
+    H0 = has_ipcw ? (Float64.(obs_mask) ./ p_obs) : ones(n)
+    a_obs = a[obs_indices]
+    return [let pos = discrete_positivity(a_obs, policies[j])
         (
             n = n, y = y, Q_obs = Q_obs, Q1 = Q_policies[j], Q0 = copy(Q_obs),
-            H1 = H_policies[j], H0 = ones(n), trunc = weight_truncation ? trunc : Inf,
+            H1 = H_policies[j], H0 = H0, trunc = weight_truncation ? trunc : Inf,
             positivity = pos, density_ratio = :classification, clamp_aware = false,
             family_outcome = family_outcome,
             inference_status = identity_flags[j] ? :trivial :
-                _discrete_inference_status(pos, weight_truncation, false, false),
+                _discrete_inference_status(pos, weight_truncation, has_ipcw, false),
         )
     end for j in eachindex(policies)]
 end
@@ -215,6 +325,8 @@ function _shared_fold_discrete_lmtp(
     fold_sets = nothing,
     cluster_ids::Union{Nothing, AbstractVector} = nothing,
     policy_support::Union{Nothing, AbstractVector{Bool}} = nothing,
+    obs_mask::BitVector = trues(nrow(df)),
+    has_ipcw::Bool = !all(obs_mask),
 )
     supports = policy_support === nothing ? nothing : Any[policy_support]
     return only(_shared_fold_discrete_lmtp_policies(
@@ -228,6 +340,8 @@ function _shared_fold_discrete_lmtp(
         fold_sets = fold_sets,
         cluster_ids = cluster_ids,
         policy_supports = supports,
+        obs_mask = obs_mask,
+        has_ipcw = has_ipcw,
     ))
 end
 
@@ -263,18 +377,47 @@ function _prepare_discrete_lmtp_data(
         row_index_col = Symbol(string(row_index_col), "_")
     end
     input_df[!, row_index_col] = collect(1:nrow(df))
-    miss = handle_missing_data(
-        input_df, outcome, all_cols, handle_missing;
-        rng = rng, rung = :L2, time_indexed = false,
-    )
-    data_clean, ipcw_w, extra_cols = miss
+    if handle_missing in (:ipcw, :ipcw_impute)
+        drop_cols = unique(vcat([outcome], all_cols))
+        rates = _column_miss_rates(input_df, drop_cols)
+        if handle_missing === :ipcw
+            df_cc = dropmissing(input_df, all_cols)
+            extra_cols = Symbol[]
+        else
+            df_cc = copy(input_df)
+            extra_cols = impute_covariates_mean!(df_cc, all_cols)
+        end
+        obs_mask = BitVector(.!ismissing.(df_cc[!, outcome]))
+        n_obs = count(obs_mask)
+        miss_meta = _missing_data_meta(
+            handle_missing, nrow(df), n_obs, rates;
+            rung = :L2, time_indexed = false,
+        )
+        if n_obs == 0
+            data_clean = df_cc[Int[], :]
+            obs_mask = falses(0)
+            has_ipcw = false
+        else
+            data_clean = df_cc
+            has_ipcw = n_obs < nrow(df_cc)
+        end
+    else
+        miss = handle_missing_data(
+            input_df, outcome, all_cols, handle_missing;
+            rng = rng, rung = :L2, time_indexed = false,
+        )
+        data_clean, _, extra_cols = miss
+        obs_mask = trues(nrow(data_clean))
+        miss_meta = miss.meta
+        has_ipcw = false
+    end
     input_rows = collect(data_clean[!, row_index_col])
     analysis_fold_groups = fold_groups === nothing ? nothing : fold_groups[input_rows]
     select!(data_clean, Not(row_index_col))
     if !isempty(extra_cols)
         baseline = unique(vcat(baseline, extra_cols))
     end
-    validate_family_outcome(data_clean[!, outcome], family_outcome)
+    validate_family_outcome(data_clean[obs_mask, outcome], family_outcome)
     a = _factorise_treatment(collect(data_clean[!, trt]))
     analysis = copy(data_clean)
     analysis[!, trt] = a
@@ -285,8 +428,8 @@ function _prepare_discrete_lmtp_data(
         data_clean, cluster, n; input_n = nrow(df), input_rows = input_rows,
     )
     return (;
-        data_clean, analysis, a, W, n, baseline, ipcw_w, extra_cols,
-        miss_meta = miss.meta, cluster_ids, analysis_fold_groups,
+        data_clean, analysis, a, W, n, baseline, obs_mask, has_ipcw, extra_cols,
+        miss_meta, cluster_ids, analysis_fold_groups,
     )
 end
 
@@ -299,14 +442,14 @@ function _finalise_discrete_lmtp_arm(
     epochs::Int,
     family_outcome::Symbol,
     weight_truncation::Bool,
-    ipcw_w,
+    has_ipcw::Bool,
     extra_cols,
     cluster_ids::Union{Nothing, AbstractVector},
     miss_meta,
 )
     component_status = components.inference_status === :trivial ? :trivial :
         _discrete_inference_status(
-            components.positivity, weight_truncation, _uses_ipcw_weights(ipcw_w), !isempty(extra_cols),
+            components.positivity, weight_truncation, has_ipcw, !isempty(extra_cols),
         )
     components = merge(components, (; inference_status = component_status))
     result = lmtp_tmle_from_components(
@@ -316,11 +459,6 @@ function _finalise_discrete_lmtp_arm(
         epochs = epochs,
         family_outcome = family_outcome,
     )
-    if _uses_ipcw_weights(ipcw_w)
-        estimate = sum(ipcw_w .* result.point_score) / sum(ipcw_w)
-        point_score = ipcw_w .* result.point_score .* (length(ipcw_w) / sum(ipcw_w))
-        result = merge(result, (; estimate, point_score))
-    end
     inference_status = hasproperty(result, :inference_status) ? result.inference_status : component_status
     if cluster_ids !== nothing && inference_status in (:available, :trivial)
         interval = _discrete_influence_interval(
@@ -366,7 +504,7 @@ folds keep clusters intact and intervals use a finite-cluster correction with
 available but marks its interval unavailable (`NaN`). The default finite ratio
 cap also leaves the point estimate available but reports `:truncated_weights`
 and unavailable EIF uncertainty. Set `weight_truncation=false` for uncapped
-ratios when finite-support policy inference is required; positivity, IPCW, and
+ratios when finite-support policy inference is required; positivity and
 covariate-imputation gates still apply.
 """
 function run_discrete_lmtp(
@@ -436,7 +574,7 @@ function run_discrete_lmtp(
             inference_df = length(unique(prep.cluster_ids)) - 1,
             n_clusters = length(unique(prep.cluster_ids)),
         )
-        y_mean = mean(Float64.(prep.data_clean[!, outcome]))
+        y_mean = mean(Float64.(prep.data_clean[prep.obs_mask, outcome]))
         return with_missingness(merge((;
             estimate = 0.0, se = 0.0, lower = 0.0, upper = 0.0,
             ic = zero_score, point_score = copy(zero_score),
@@ -455,29 +593,43 @@ function run_discrete_lmtp(
             n_changed = 0,
         ), cluster_result), prep.miss_meta)
     end
-    fold_sets = _discrete_lmtp_fold_sets(
-        prep.n, folds, rng;
-        cluster_ids = prep.cluster_ids, fold_groups = prep.analysis_fold_groups,
-    )
-    components = _shared_fold_discrete_lmtp(
-        prep.analysis, trt, outcome, prep.baseline, a_policy, folds, rng;
-        learners_outcome = learners_outcome,
-        family_outcome = family_outcome,
-        learners_trt = learners_trt,
-        trunc = trunc,
-        weight_truncation = weight_truncation,
-        mtp = policy.mtp,
-        fold_sets = fold_sets,
-        cluster_ids = prep.cluster_ids,
-        policy_support = policy_support,
-    )
+    use_empty_baseline_fast_path = isempty(prep.baseline) &&
+        policy.static !== nothing &&
+        (handle_missing in (:ipcw, :ipcw_impute) || family_outcome === :binomial)
+    components = if use_empty_baseline_fast_path
+        only(_empty_baseline_discrete_components(
+            prep, outcome, [a_policy];
+            family_outcome = family_outcome,
+            trunc = trunc,
+            weight_truncation = weight_truncation,
+        ))
+    else
+        fold_sets = _discrete_lmtp_fold_sets(
+            prep.n, folds, rng;
+            cluster_ids = prep.cluster_ids, fold_groups = prep.analysis_fold_groups,
+        )
+        _shared_fold_discrete_lmtp(
+            prep.analysis, trt, outcome, prep.baseline, a_policy, folds, rng;
+            learners_outcome = learners_outcome,
+            family_outcome = family_outcome,
+            learners_trt = learners_trt,
+            trunc = trunc,
+            weight_truncation = weight_truncation,
+            mtp = policy.mtp,
+            fold_sets = fold_sets,
+            cluster_ids = prep.cluster_ids,
+            policy_support = policy_support,
+            obs_mask = prep.obs_mask,
+            has_ipcw = prep.has_ipcw,
+        )
+    end
     return _finalise_discrete_lmtp_arm(
         components, policy, prep.a, a_policy;
         estimator = estimator,
         epochs = epochs,
         family_outcome = family_outcome,
         weight_truncation = weight_truncation,
-        ipcw_w = prep.ipcw_w,
+        has_ipcw = prep.has_ipcw,
         extra_cols = prep.extra_cols,
         cluster_ids = prep.cluster_ids,
         miss_meta = prep.miss_meta,
@@ -601,26 +753,40 @@ function run_discrete_lmtp_contrast(
     end
     seed = CausalDynamics.stable_rng_seed(rng)
     fit_rng = StableRNG(seed)
-    fold_sets = _discrete_lmtp_fold_sets(
-        prep.n, folds, fit_rng;
-        cluster_ids = prep.cluster_ids, fold_groups = prep.analysis_fold_groups,
-    )
-    components = _shared_fold_discrete_lmtp_policies(
-        prep.analysis, trt, outcome, prep.baseline, [a_hi, a_ref], folds, fit_rng;
-        learners_outcome = learners_outcome,
-        family_outcome = family_outcome,
-        learners_trt = learners_trt,
-        trunc = trunc,
-        weight_truncation = weight_truncation,
-        mtp = pol_hi.mtp,
-        fold_sets = fold_sets,
-    )
+    use_empty_baseline_fast_path = isempty(prep.baseline) &&
+        (handle_missing in (:ipcw, :ipcw_impute) || family_outcome === :binomial)
+    if use_empty_baseline_fast_path
+        fold_sets = Vector{Int}[]
+        components = _empty_baseline_discrete_components(
+            prep, outcome, [a_hi, a_ref];
+            family_outcome = family_outcome,
+            trunc = trunc,
+            weight_truncation = weight_truncation,
+        )
+    else
+        fold_sets = _discrete_lmtp_fold_sets(
+            prep.n, folds, fit_rng;
+            cluster_ids = prep.cluster_ids, fold_groups = prep.analysis_fold_groups,
+        )
+        components = _shared_fold_discrete_lmtp_policies(
+            prep.analysis, trt, outcome, prep.baseline, [a_hi, a_ref], folds, fit_rng;
+            learners_outcome = learners_outcome,
+            family_outcome = family_outcome,
+            learners_trt = learners_trt,
+            trunc = trunc,
+            weight_truncation = weight_truncation,
+            mtp = pol_hi.mtp,
+            fold_sets = fold_sets,
+            obs_mask = prep.obs_mask,
+            has_ipcw = prep.has_ipcw,
+        )
+    end
     arm_kw = (;
         estimator = estimator,
         epochs = epochs,
         family_outcome = family_outcome,
         weight_truncation = weight_truncation,
-        ipcw_w = prep.ipcw_w,
+        has_ipcw = prep.has_ipcw,
         extra_cols = prep.extra_cols,
         cluster_ids = prep.cluster_ids,
         miss_meta = prep.miss_meta,
@@ -636,7 +802,7 @@ function run_discrete_lmtp_contrast(
     cluster_ids = prep.cluster_ids
     pos_ok = res_hi.positivity.ok && res_ref.positivity.ok
     component_status = _discrete_inference_status(
-        (ok = pos_ok,), weight_truncation, _uses_ipcw_weights(prep.ipcw_w), !isempty(prep.extra_cols),
+        (ok = pos_ok,), weight_truncation, prep.has_ipcw, !isempty(prep.extra_cols),
     )
     base_statuses = (res_hi.inference_status, res_ref.inference_status)
     inference_status = if component_status ∉ (:available, :trivial)

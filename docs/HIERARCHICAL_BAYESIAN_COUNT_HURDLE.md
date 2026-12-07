@@ -33,15 +33,17 @@ $\mu_{ki} = \exp(\eta_{ki})$:
 
 ## 2. Hierarchical two-part hurdle models (`ClusterHurdlePrior`, `fit_bayesian_cluster_hurdle`)
 
-For zero-inflated / hurdle counts $Y_{ki} \in \{0, 1, 2, \dots\}$:
+For zero-inflated / hurdle outcomes $Y_{ki} \ge 0$:
 
 - **Part 1 (Presence)**: $I_{ki} = \mathbb{I}(Y_{ki} > 0) \sim \operatorname{Bernoulli}(\sigma(x_{ki}^\top \beta_1 + b_{1,k}))$, fitted via `fit_bayesian_cluster_logistic`.
-- **Part 2 (Positive intensity)**: on $Y_{ki} > 0$, zero-truncated Poisson
-  (`:poisson`) or zero-truncated NB2 (`:nb2`) with cluster random intercept
-  $b_{2,k} \sim \mathcal{N}(0, \sigma_{b,2}^2)$ (independent of $b_{1,k}$ in
-  this release).
-- **Exact marginal hurdle expectation** (25-node Gauss–Hermite on both parts):
-  $$\mathbb{E}[Y_{ki} \mid x_{ki}, \theta] = \mathbb{E}_{b_1}[\sigma(x_{ki}^\top \beta_1 + b_1)] \times \mathbb{E}_{b_2}\!\left[\frac{\exp(x_{ki}^\top \beta_2 + b_2)}{1 - p_0(x_{ki}^\top \beta_2 + b_2, \theta)}\right].$$
+- **Part 2 (Positive intensity)**: on $Y_{ki} > 0$, either:
+  - zero-truncated Poisson (`:poisson`) or zero-truncated NB2 (`:nb2`) with `ClusterCountPrior` and cluster random intercept $b_{2,k} \sim \mathcal{N}(0, \sigma_{b,2}^2)$ (independent of $b_{1,k}$ in this release), or
+  - log-normal (`:lognormal`) modelling $\log(Y_{ki}) - \mathrm{offset}_{ki}$ via `fit_bayesian_cluster_gcomp` with `ClusterGaussianPrior` ($\log Y_{ki} \mid Y_{ki} > 0 \sim \mathcal{N}(x_{ki}^\top \beta_2 + b_{2,k} + \mathrm{offset}_{ki}, \sigma_\varepsilon^2)$).
+- **Exact marginal hurdle expectation**:
+  - For `:poisson` / `:nb2` (25-node Gauss–Hermite on both parts):
+    $$\mathbb{E}[Y_{ki} \mid x_{ki}, \theta] = \mathbb{E}_{b_1}[\sigma(x_{ki}^\top \beta_1 + b_1)] \times \mathbb{E}_{b_2}\!\left[\frac{\exp(x_{ki}^\top \beta_2 + b_2 + \mathrm{offset}_{ki})}{1 - p_0(x_{ki}^\top \beta_2 + b_2 + \mathrm{offset}_{ki}, \theta)}\right].$$
+  - For `:lognormal` (25-node Gauss–Hermite on presence, exact log-normal expectation on positive intensity):
+    $$\mathbb{E}[Y_{ki} \mid x_{ki}, \theta] = \mathbb{E}_{b_1}[\sigma(x_{ki}^\top \beta_1 + b_1)] \times \exp\!\bigl(x_{ki}^\top \beta_2 + \mathrm{offset}_{ki} + \tfrac{1}{2}(\sigma_\varepsilon^2 + \sigma_{b,2}^2)\bigr).$$
 - `bayesian_policy_contrast(::BayesianClusterHurdleFit, ...)` propagates
   uncertainty jointly across shared draws, returning `overall` (combined count
   contrast), `presence` (binary prevalence contrast), and `intensity`

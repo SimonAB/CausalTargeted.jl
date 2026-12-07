@@ -102,15 +102,26 @@ using Test
     y_miss = Union{Missing, Float64}[y...]
     y_miss[1:20] .= missing
     df_miss = DataFrame(A = a, W = w, Y = y_miss)
+    ipcw_capped = run_discrete_lmtp(
+        df_miss, :A, :Y; common..., handle_missing = :ipcw, rng = StableRNG(1604),
+    )
+    @test ipcw_capped.inference_status == :truncated_weights
+    @test all(isfinite, ipcw_capped.point_score)
+    @test mean(ipcw_capped.point_score) ≈ ipcw_capped.estimate
+    @test all(isnan, ipcw_capped.ic)
+    @test isnan(ipcw_capped.se) && isnan(ipcw_capped.lower) && isnan(ipcw_capped.upper)
+
     ipcw = run_discrete_lmtp(
         df_miss, :A, :Y; common..., handle_missing = :ipcw,
         weight_truncation = false, rng = StableRNG(1604),
     )
-    @test ipcw.inference_status == :unsupported_ipcw
+    @test ipcw.inference_status == :available
     @test all(isfinite, ipcw.point_score)
     @test mean(ipcw.point_score) ≈ ipcw.estimate
-    @test all(isnan, ipcw.ic)
-    @test isnan(ipcw.se) && isnan(ipcw.lower) && isnan(ipcw.upper)
+    @test all(isfinite, ipcw.ic)
+    @test isfinite(ipcw.se) && ipcw.se > 0
+    @test ipcw.lower < ipcw.estimate < ipcw.upper
+    @test ipcw.se ≈ std(ipcw.ic) / sqrt(length(ipcw.ic))
 
     @test_throws ArgumentError run_discrete_lmtp(
         df, :A, :Y; common..., fold_groups = [:misaligned], rng = StableRNG(1605),

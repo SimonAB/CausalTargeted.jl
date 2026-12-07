@@ -350,6 +350,7 @@ function cluster_permutation_contrast(
     covariates::AbstractVector{Symbol} = Symbol[],
     family::Symbol = :gaussian,
     handle_missing::Symbol = :drop,
+    permutation_scope::Symbol = :global,
     n_perm::Union{Nothing, Int} = nothing,
     exact_limit::Int = 10_000,
     alpha::Real = 0.05,
@@ -360,6 +361,9 @@ function cluster_permutation_contrast(
     ))
     handle_missing in (:drop, :error) || throw(ArgumentError(
         "handle_missing must be :drop or :error; got :$handle_missing",
+    ))
+    permutation_scope in (:global, :pairwise) || throw(ArgumentError(
+        "permutation_scope must be :global or :pairwise; got :$permutation_scope",
     ))
     (isfinite(alpha) && 0 < alpha < 1) || throw(ArgumentError(
         "alpha must lie strictly between 0 and 1",
@@ -492,24 +496,42 @@ function cluster_permutation_contrast(
     n_blocks = block === nothing ? 0 : B_blk
     block_arms = [cluster_arm_codes[idxs] for idxs in block_cluster_idx]
     block_summaries = [cluster_sums[idxs] for idxs in block_cluster_idx]
-    block_counts_hi = [count(==(1), arms_b) for arms_b in block_arms]
-    block_counts_ref = [count(==(2), arms_b) for arms_b in block_arms]
+    if permutation_scope === :pairwise
+        perm_block_arms = Vector{Vector{Int}}(undef, B_blk)
+        perm_block_summaries = Vector{Vector{Float64}}(undef, B_blk)
+        for b in 1:B_blk
+            keep = findall(c -> c == 1 || c == 2, block_arms[b])
+            perm_block_arms[b] = block_arms[b][keep]
+            perm_block_summaries[b] = block_summaries[b][keep]
+        end
+    else
+        perm_block_arms = block_arms
+        perm_block_summaries = block_summaries
+    end
+    block_counts_hi = [count(==(1), arms_b) for arms_b in perm_block_arms]
+    block_counts_ref = [count(==(2), arms_b) for arms_b in perm_block_arms]
     paired_blocks = block !== nothing && all(b -> block_counts_hi[b] >= 1 && block_counts_ref[b] >= 1, 1:B_blk)
 
     estimate = _eval_cluster_contrast(
-        block_arms, block_summaries, block_counts_hi, block_counts_ref, paired_blocks,
+        perm_block_arms, perm_block_summaries, block_counts_hi, block_counts_ref, paired_blocks,
     )
 
-    total_perms_big = prod(_multiset_perm_count(arms_b) for arms_b in block_arms)
+    total_perms_big = prod(_multiset_perm_count(arms_b) for arms_b in perm_block_arms)
     use_exact = (n_perm === nothing) && (total_perms_big <= BigInt(exact_limit))
     method = use_exact ? :exact : :monte_carlo
     B_perm = use_exact ? Int(total_perms_big) : (n_perm === nothing ? 2000 : n_perm)
+    symmetric_two_arm = all(b -> block_counts_hi[b] == block_counts_ref[b], 1:B_blk)
+    min_attainable_p_value = if use_exact
+        symmetric_two_arm ? min(1.0, 2.0 / Float64(total_perms_big)) : 1.0 / Float64(total_perms_big)
+    else
+        1.0 / (1.0 + B_perm)
+    end
 
     null_distribution = Vector{Float64}(undef, B_perm)
-    work_arms = [copy(arms_b) for arms_b in block_arms]
+    work_arms = [copy(arms_b) for arms_b in perm_block_arms]
     if use_exact
         _enumerate_exact_permutations!(
-            null_distribution, work_arms, block_summaries,
+            null_distribution, work_arms, perm_block_summaries,
             block_counts_hi, block_counts_ref, paired_blocks,
         )
         extreme = count(t -> abs(t) >= abs(estimate) - 1e-12, null_distribution)
@@ -520,7 +542,7 @@ function cluster_permutation_contrast(
                 shuffle!(rng, work_arms[b])
             end
             null_distribution[draw] = _eval_cluster_contrast(
-                work_arms, block_summaries, block_counts_hi, block_counts_ref, paired_blocks,
+                work_arms, perm_block_summaries, block_counts_hi, block_counts_ref, paired_blocks,
             )
         end
         extreme = count(t -> abs(t) >= abs(estimate) - 1e-12, null_distribution)
@@ -528,7 +550,7 @@ function cluster_permutation_contrast(
     end
 
     ci = _cluster_summary_t_ci(
-        block_arms, block_summaries, block_counts_hi, block_counts_ref,
+        perm_block_arms, perm_block_summaries, block_counts_hi, block_counts_ref,
         paired_blocks, estimate, Float64(alpha),
     )
 
@@ -551,6 +573,9 @@ function cluster_permutation_contrast(
 
     metadata = (;
         method,
+        permutation_scope,
+        min_attainable_p_value,
+        min_p_exceeds_alpha = min_attainable_p_value > Float64(alpha),
         n_permutations = B_perm,
         exact_total_permutations = total_perms_big <= typemax(Int) ? Int(total_perms_big) : Float64(total_perms_big),
         n_clusters_total = G,

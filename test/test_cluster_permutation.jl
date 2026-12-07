@@ -232,5 +232,40 @@ using Test
         @test_throws ArgumentError cluster_permutation_contrast(
             df_clean, :arm, :y; arm_hi = "HI", arm_ref = "HI", cluster = :cluster,
         )
+        @test_throws ArgumentError cluster_permutation_contrast(
+            df_clean, :arm, :y; arm_hi = "HI", arm_ref = "REF", cluster = :cluster,
+            permutation_scope = :invalid,
+        )
+    end
+
+    @testset "permutation_scope :global vs :pairwise (issue #52)" begin
+        # 3 arms x 4 blocks -> global = 3!^4 = 1296; pairwise = 2^4 = 16 (min p = 0.125)
+        rows = NamedTuple[]
+        for b in 1:4
+            for (arm, shift) in [("A1", 0.0), ("A2", 2.0), ("A3", 5.0)]
+                cid = "B$(b)_$(arm)"
+                for u in 1:4
+                    push!(rows, (block = "B$b", cluster = cid, arm = arm, y = shift + 0.1 * u))
+                end
+            end
+        end
+        df3 = DataFrame(rows)
+        res_global = cluster_permutation_contrast(
+            df3, :arm, :y; arm_hi = "A3", arm_ref = "A1",
+            cluster = :cluster, block = :block, permutation_scope = :global,
+        )
+        res_pair = cluster_permutation_contrast(
+            df3, :arm, :y; arm_hi = "A3", arm_ref = "A1",
+            cluster = :cluster, block = :block, permutation_scope = :pairwise,
+        )
+        @test res_global.estimate ≈ res_pair.estimate atol = 1e-12
+        @test res_global.n_permutations == 1296
+        @test res_pair.n_permutations == 16
+        @test res_global.metadata.permutation_scope === :global
+        @test res_pair.metadata.permutation_scope === :pairwise
+        @test res_pair.metadata.min_attainable_p_value ≈ 2 / 16 atol = 1e-12
+        @test res_pair.metadata.min_p_exceeds_alpha == true
+        @test res_pair.p_value ≈ 2 / 16 atol = 1e-12
+        @test res_global.p_value < res_pair.p_value
     end
 end

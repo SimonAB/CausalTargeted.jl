@@ -75,9 +75,24 @@
         rng = StableRNG(57),
     )
     @test isfinite(res_ipcw.estimate)
-    @test res_ipcw.inference_status == :unsupported_ipcw
+    @test res_ipcw.inference_status == :truncated_weights
     @test all(isnan, res_ipcw.ic)
     @test isnan(res_ipcw.se)
+
+    res_ipcw_uncapped = run_discrete_lmtp(
+        df_miss, :A, :Y;
+        policy = policy,
+        baseline = [:W],
+        folds = 2,
+        learners_outcome = (:glm, :mean),
+        handle_missing = :ipcw,
+        weight_truncation = false,
+        rng = StableRNG(57),
+    )
+    @test isfinite(res_ipcw_uncapped.estimate)
+    @test res_ipcw_uncapped.inference_status == :available
+    @test all(isfinite, res_ipcw_uncapped.ic)
+    @test isfinite(res_ipcw_uncapped.se) && res_ipcw_uncapped.se > 0
 
     static = discrete_static_policy("1"; levels = ["0", "1", "2"])
     @test static.mtp == false
@@ -278,10 +293,23 @@ end
         shared...,
     )
     @test isfinite(res_ipcw.estimate)
-    @test res_ipcw.inference_status == :unsupported_ipcw
+    @test res_ipcw.inference_status == :truncated_weights
     @test all(isnan, res_ipcw.ic)
     @test all(isfinite, res_ipcw.point_score)
     @test mean(res_ipcw.point_score) ≈ res_ipcw.estimate
+
+    res_ipcw_uncapped = run_discrete_lmtp_contrast(
+        df_ipcw, :arm, :infected;
+        family_outcome = :binomial,
+        handle_missing = :ipcw,
+        weight_truncation = false,
+        shared...,
+    )
+    @test isfinite(res_ipcw_uncapped.estimate)
+    @test res_ipcw_uncapped.inference_status == :available
+    @test all(isfinite, res_ipcw_uncapped.ic)
+    @test isfinite(res_ipcw_uncapped.se) && res_ipcw_uncapped.se > 0
+    @test mean(res_ipcw_uncapped.point_score) ≈ res_ipcw_uncapped.estimate
 end
 
 @testset "discrete LMTP cluster-robust SE" begin

@@ -113,7 +113,22 @@ end
         handle_missing = :ipcw, cluster = :cluster, rng = StableRNG(108),
     )
     @test result.covariance_kind == :cluster
-    @test result.inference_status == :unsupported_ipcw
+    @test result.inference_status == :truncated_weights
     @test all(isnan, result.ic)
     @test isnan(result.se)
+
+    result_uncapped = run_discrete_lmtp(
+        df, :arm, :y;
+        policy = discrete_static_policy("SS"; levels = ["R", "SS"]),
+        baseline = [:w], folds = 3, learners_outcome = (:glm, :mean),
+        handle_missing = :ipcw, weight_truncation = false,
+        cluster = :cluster, rng = StableRNG(108),
+    )
+    @test result_uncapped.covariance_kind == :cluster
+    @test result_uncapped.inference_status == :available
+    @test all(isfinite, result_uncapped.ic)
+    @test isfinite(result_uncapped.se) && result_uncapped.se > 0
+    @test result_uncapped.se ≈ CausalTargeted._discrete_influence_interval(
+        result_uncapped.estimate, result_uncapped.ic; cluster = result_uncapped.cluster,
+    ).se
 end
