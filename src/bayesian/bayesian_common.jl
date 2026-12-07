@@ -587,3 +587,96 @@ function _summarise_bayesian_contrast_draws(contrast_draws::Matrix{Float64};
         (; metadata),
     )
 end
+
+# ---------------------------------------------------------------------------
+# Exposure / effort offset resolution for hierarchical count & hurdle models
+# ---------------------------------------------------------------------------
+
+function _resolve_fit_offset(data::AbstractDataFrame, observed::Vector{Int},
+        offset::Union{Nothing, Symbol, AbstractVector{<:Real}},
+        outcome::Symbol, treatment::Symbol, covariates::Vector{Symbol}, cluster::Symbol)
+    n_obs = length(observed)
+    if offset === nothing
+        return (; values = zeros(Float64, n_obs), column = nothing, source = :none)
+    elseif offset isa Symbol
+        offset ∉ [outcome; treatment; cluster; covariates] || throw(ArgumentError(
+            "offset column :$offset must be distinct from outcome, treatment, cluster, and covariates"))
+        _validate_requested_columns(data, [offset])
+        col_obs = data[observed, offset]
+        any(ismissing, col_obs) && throw(ArgumentError(
+            "offset column :$offset contains missing values on observed rows"))
+        vals = Vector{Float64}(undef, n_obs)
+        @inbounds for i in 1:n_obs
+            v = col_obs[i]
+            (v isa Real && isfinite(v)) || throw(ArgumentError(
+                "offset column :$offset must contain finite real values"))
+            vals[i] = Float64(v)
+        end
+        return (; values = vals, column = offset, source = :column)
+    else
+        n_data = nrow(data)
+        vals_raw = if length(offset) == n_data
+            offset[observed]
+        elseif length(offset) == n_obs
+            offset
+        else
+            throw(DimensionMismatch(
+                "offset vector length $(length(offset)) must match data rows ($n_data) or observed rows ($n_obs)"))
+        end
+        vals = Vector{Float64}(undef, n_obs)
+        @inbounds for i in 1:n_obs
+            v = vals_raw[i]
+            isfinite(v) || throw(ArgumentError("offset vector must contain finite values"))
+            vals[i] = Float64(v)
+        end
+        return (; values = vals, column = nothing, source = :vector)
+    end
+end
+
+function _resolve_contrast_offset(fit_offset::Union{Nothing, Symbol}, target::AbstractDataFrame,
+        offset::Union{Nothing, Real, Symbol, AbstractVector{<:Real}})
+    n_target = nrow(target)
+    if offset === nothing
+        if fit_offset isa Symbol && hasproperty(target, fit_offset)
+            col = target[!, fit_offset]
+            any(ismissing, col) && throw(ArgumentError(
+                "target offset column :$fit_offset contains missing values"))
+            vals = Vector{Float64}(undef, n_target)
+            @inbounds for i in 1:n_target
+                v = col[i]
+                (v isa Real && isfinite(v)) || throw(ArgumentError(
+                    "target offset column :$fit_offset must contain finite real values"))
+                vals[i] = Float64(v)
+            end
+            return (; values = vals, mode = :target_column, column = fit_offset)
+        end
+        return (; values = zeros(Float64, n_target), mode = :zero, column = nothing)
+    elseif offset isa Real
+        isfinite(offset) || throw(ArgumentError("offset scalar must be finite"))
+        val = Float64(offset)
+        return (; values = fill(val, n_target), mode = val == 0.0 ? :zero : :constant, column = nothing)
+    elseif offset isa Symbol
+        _validate_requested_columns(target, [offset])
+        col = target[!, offset]
+        any(ismissing, col) && throw(ArgumentError(
+            "target offset column :$offset contains missing values"))
+        vals = Vector{Float64}(undef, n_target)
+        @inbounds for i in 1:n_target
+            v = col[i]
+            (v isa Real && isfinite(v)) || throw(ArgumentError(
+                "target offset column :$offset must contain finite real values"))
+            vals[i] = Float64(v)
+        end
+        return (; values = vals, mode = :target_column, column = offset)
+    else
+        length(offset) == n_target || throw(DimensionMismatch(
+            "offset vector length $(length(offset)) must match target rows ($n_target)"))
+        vals = Vector{Float64}(undef, n_target)
+        @inbounds for i in 1:n_target
+            v = offset[i]
+            isfinite(v) || throw(ArgumentError("offset vector must contain finite values"))
+            vals[i] = Float64(v)
+        end
+        return (; values = vals, mode = :vector, column = nothing)
+    end
+end

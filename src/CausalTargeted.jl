@@ -64,6 +64,7 @@ include("lmtp/fold_nuisance_cache.jl")
 include("lmtp/lmtp_tmle.jl")
 include("policies/exponential_tilt.jl")
 include("core/cluster_robust.jl")
+include("core/cluster_permutation.jl")
 include("lmtp/discrete_lmtp.jl")
 include("lmtp/two_part_discrete_lmtp.jl")
 
@@ -136,6 +137,7 @@ export CovariateSchema, fit_covariate_schema, transform_covariates
 export NuisanceModel, OutcomeRegression, ExposureDensity
 export fit_outcome_regression, predict_outcome, fit_exposure_density, predict_exposure_mean
 export resolve_cluster_ids, cluster_robust_variance
+export ClusterPermutationResult, cluster_permutation_contrast
 
 # Estimands & policies
 export Estimand, ShiftPolicy, InterventionalMean, LongitudinalPolicy

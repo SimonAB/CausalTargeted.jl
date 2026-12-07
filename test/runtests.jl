@@ -51,6 +51,7 @@ println(stderr, "TEST_IMPORTS_DONE (group=$(_TEST_GROUP))"); flush(stderr)
         @include_test "test_bayesian_cluster_gcomp.jl"
         @include_test "test_bayesian_cluster_logistic.jl"
         @include_test "test_bayesian_cluster_count.jl"
+        @include_test "test_bayesian_cluster_hurdle_offset.jl"
     end
     if _RUN_CORE
         @include_test "test_missing_data.jl"
@@ -78,6 +79,7 @@ println(stderr, "TEST_IMPORTS_DONE (group=$(_TEST_GROUP))"); flush(stderr)
         @include_test "test_did_covariance.jl"
         @include_test "test_gcomp_inference.jl"
         @include_test "test_cluster_inference.jl"
+        @include_test "test_cluster_permutation.jl"
         @include_test "test_longitudinal_inference.jl"
         @include_test "test_core.jl"
         @include_test "test_parametric_gcomp.jl"

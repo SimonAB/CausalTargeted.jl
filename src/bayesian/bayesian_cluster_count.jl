@@ -70,6 +70,7 @@ struct _CountClusterLayout{T}
     K::Int
     X::Matrix{Float64}
     y::Vector{Float64}
+    offset::Vector{Float64}
     cluster_levels::Vector{T}
     cluster_index::Vector{Int}
     cluster_rows::Vector{Vector{Int}}
@@ -77,14 +78,24 @@ struct _CountClusterLayout{T}
 end
 
 function _count_cluster_layout(X::AbstractMatrix{<:Real}, y::AbstractVector{<:Real},
-        cluster_ids::AbstractVector; positive_only::Bool = false)
+        cluster_ids::AbstractVector; positive_only::Bool = false,
+        offset::Union{Nothing, AbstractVector{<:Real}} = nothing)
     idx = _build_cluster_index(X, y, cluster_ids;
         validate_y = yi -> (isfinite(yi) && isinteger(yi) && (positive_only ? yi >= 1 : yi >= 0)),
         invalid_msg = positive_only ?
             "positive intensity counts must be finite integers >= 1" :
             "count outcomes must be finite non-negative integers")
+    off = if offset === nothing
+        zeros(Float64, idx.n)
+    else
+        length(offset) == idx.n || throw(DimensionMismatch(
+            "offset length $(length(offset)) must match design rows $(idx.n)"))
+        v = Float64.(offset)
+        all(isfinite, v) || throw(ArgumentError("offset values must be finite"))
+        v
+    end
     T = eltype(idx.cluster_levels)
-    return _CountClusterLayout{T}(idx.n, idx.p, idx.K, idx.X, idx.y,
+    return _CountClusterLayout{T}(idx.n, idx.p, idx.K, idx.X, idx.y, off,
         idx.cluster_levels, idx.cluster_index, idx.cluster_rows, idx.cluster_sizes)
 end
 
@@ -214,11 +225,12 @@ function _structured_vi_hierarchical_count(layout::_CountClusterLayout,
         θ = exp(log_disp_mean)
         @inbounds for i in 1:n
             k = layout.cluster_index[i]
-            ηi = dot(view(layout.X, i, :), mβ) + mb[k]
+            η0i = dot(view(layout.X, i, :), mβ) + mb[k]
+            ηi = η0i + layout.offset[i]
             η[i] = ηi
             _, gi, wi = _count_obs_loglik_grad_weight(layout.y[i], ηi, family, θ, zero_truncated)
             W[i] = wi
-            z_rhs[i] = gi + wi * ηi
+            z_rhs[i] = gi + wi * η0i
         end
 
         state = _solve_weighted_glm_block(layout, cp, W, z_rhs; cluster_precision = τ_b)
@@ -233,7 +245,7 @@ function _structured_vi_hierarchical_count(layout::_CountClusterLayout,
         b_b_new = prior.cluster_scale + 0.5 * (sum(abs2, mb_new) + sum(state.cluster_var))
         if family === :nb2 && (iter <= 5 || iter % 3 == 0)
             @inbounds for i in 1:n
-                η[i] = dot(view(layout.X, i, :), mβ_new) + mb_new[layout.cluster_index[i]]
+                η[i] = dot(view(layout.X, i, :), mβ_new) + mb_new[layout.cluster_index[i]] + layout.offset[i]
             end
             disp = _update_nb2_log_dispersion(layout, η, prior, log_disp_mean, zero_truncated)
             log_disp_mean = disp.log_disp_mean
@@ -250,11 +262,12 @@ function _structured_vi_hierarchical_count(layout::_CountClusterLayout,
             # Final converged block + dispersion refresh
             θ = exp(log_disp_mean)
             @inbounds for i in 1:n
-                ηi = dot(view(layout.X, i, :), mβ) + mb[layout.cluster_index[i]]
+                η0i = dot(view(layout.X, i, :), mβ) + mb[layout.cluster_index[i]]
+                ηi = η0i + layout.offset[i]
                 η[i] = ηi
                 _, gi, wi = _count_obs_loglik_grad_weight(layout.y[i], ηi, family, θ, zero_truncated)
                 W[i] = wi
-                z_rhs[i] = gi + wi * ηi
+                z_rhs[i] = gi + wi * η0i
             end
             if family === :nb2
                 disp = _update_nb2_log_dispersion(layout, η, prior, log_disp_mean, zero_truncated)
@@ -329,7 +342,7 @@ function _marginal_cluster_count_log_posterior(layout::_CountClusterLayout,
     θ = family === :nb2 ? exp(Float64(log_disp)) : 1.0
     (σ2_b > 0 && isfinite(σ2_b) && θ > 0 && isfinite(θ)) || return -Inf
 
-    η0 = layout.X * Vector{Float64}(β)
+    η0 = layout.X * Vector{Float64}(β) .+ layout.offset
     log_lik = 0.0
     for k in 1:K
         log_lik += _cluster_count_marginal_loglik(η0, layout.y, layout.cluster_rows[k],
@@ -373,6 +386,7 @@ struct BayesianClusterCountFit
     treatment::Symbol
     covariates::Vector{Symbol}
     cluster::Symbol
+    offset::Union{Nothing, Symbol}
     schema::CovariateSchema
     covariate_schema::CovariateSchema
     basis::Any
@@ -383,18 +397,24 @@ end
 """
     fit_bayesian_cluster_count(data, outcome, treatment, covariates; cluster, prior,
         family=:poisson, zero_truncated=false, basis=nothing, identification=nothing,
-        handle_missing=:error, maxiter=1000, tol=1e-8, standardize=true)
+        handle_missing=:error, maxiter=1000, tol=1e-8, standardize=true,
+        offset=nothing)
 
 Fit a one-level random-intercept hierarchical Bayesian count model
 (`family = :poisson` or `:nb2`, optionally `zero_truncated = true`) via
 weighted Schur-complement structured Laplace-Gaussian VI.
+
+When `offset` is provided (a column `Symbol` or finite numeric vector of log
+exposure / effort), it is added directly to the linear predictor
+`η = X * β + b[cluster] + offset`.
 """
 function fit_bayesian_cluster_count(data::AbstractDataFrame, outcome::Symbol,
         treatment::Symbol, covariates::AbstractVector{Symbol};
         cluster::Symbol, prior::ClusterCountPrior, family::Symbol = :poisson,
         zero_truncated::Bool = false, basis = nothing,
         identification = nothing, handle_missing::Symbol = :error,
-        maxiter::Integer = 1000, tol::Real = 1e-8, standardize::Bool = true)
+        maxiter::Integer = 1000, tol::Real = 1e-8, standardize::Bool = true,
+        offset::Union{Nothing, Symbol, AbstractVector{<:Real}} = nothing)
     family in (:poisson, :nb2) || throw(ArgumentError("family must be :poisson or :nb2"))
     prep = _prepare_cluster_fit_frame(data, outcome, treatment, covariates, cluster, handle_missing)
     y = try
@@ -402,14 +422,15 @@ function fit_bayesian_cluster_count(data::AbstractDataFrame, outcome::Symbol,
     catch
         throw(ArgumentError("count outcome must be real integer-valued"))
     end
+    off = _resolve_fit_offset(data, prep.observed, offset, outcome, treatment, prep.covariates, cluster)
 
     graph_status = _bayesian_identification(identification, treatment, outcome, prep.covariates)
     id_status = basis === nothing ? graph_status : :user_assumed
     des = _build_cluster_fit_design(prep.frame, prep.observed, treatment, prep.covariates,
         basis, prior, standardize)
 
-    layout_std = _count_cluster_layout(des.X_std, y, prep.cids; positive_only = zero_truncated)
-    layout_raw = _count_cluster_layout(des.X_obs, y, prep.cids; positive_only = zero_truncated)
+    layout_std = _count_cluster_layout(des.X_std, y, prep.cids; positive_only = zero_truncated, offset = off.values)
+    layout_raw = _count_cluster_layout(des.X_obs, y, prep.cids; positive_only = zero_truncated, offset = off.values)
     vi = _structured_vi_hierarchical_count(layout_std, des.prior_std; family, zero_truncated, maxiter, tol)
     state_orig = _untransform_block_state(vi.state, des.transform)
 
@@ -423,7 +444,10 @@ function fit_bayesian_cluster_count(data::AbstractDataFrame, outcome::Symbol,
         family, zero_truncated, approximation = :structured_laplace_vi,
         convergence_status = vi.status,
         cluster_variance_mean = vi.cluster_scale / (vi.cluster_shape - 1.0),
-        dispersion_mode = family === :nb2 ? exp(vi.log_dispersion_mean) : NaN)
+        dispersion_mode = family === :nb2 ? exp(vi.log_dispersion_mean) : NaN,
+        has_offset = offset !== nothing,
+        offset_source = off.source,
+        offset_column = off.column)
 
     return BayesianClusterCountFit(
         state_orig.beta_mean, state_orig.beta_cov,
@@ -432,7 +456,7 @@ function fit_bayesian_cluster_count(data::AbstractDataFrame, outcome::Symbol,
         vi.log_dispersion_mean, vi.log_dispersion_var,
         family, zero_truncated, vi.status, vi.converged, vi.iterations,
         prior, des.transform, layout_raw, state_orig,
-        outcome, treatment, prep.covariates, cluster, des.schema, des.covariate_schema, basis,
+        outcome, treatment, prep.covariates, cluster, off.column, des.schema, des.covariate_schema, basis,
         des.design_metadata, metadata)
 end
 
@@ -488,35 +512,45 @@ end
     bayesian_policy_contrast(fit::BayesianClusterCountFit, target, policy;
         deltas, n_draws=2000, rng=Random.default_rng(), level=0.95,
         mc_level=0.95, weighting=:individual, cluster=fit.cluster,
-        correction=:none, marginalize_random_effects=true)
+        correction=:none, marginalize_random_effects=true, offset=nothing)
 
 Marginal `:policy_vs_observed` expected-count contrasts from a fitted
 hierarchical Bayesian count model (`:poisson` or `:nb2`, standard or
 zero-truncated). When `marginalize_random_effects=true` (default), integrates
 over `b_k ~ Normal(0, σ_b²)` (exact `exp(η + 0.5 σ_b²)` for standard counts;
 25-node GH for zero-truncated counts).
+
+`offset` may be `nothing` (uses `target[!, fit.offset]` when `fit.offset` is a
+column present on `target`, otherwise `0.0`), a scalar `Real` (e.g., `0.0` for
+unit-effort rate contrasts), a column `Symbol`, or a row-aligned numeric vector.
 """
 function bayesian_policy_contrast(fit::BayesianClusterCountFit, target::AbstractDataFrame, policy;
         deltas, n_draws::Integer = 2000, rng::AbstractRNG = Random.default_rng(),
         level::Real = 0.95, mc_level::Real = 0.95, weighting::Symbol = :individual,
         cluster::Union{Nothing, Symbol} = fit.cluster, correction::Symbol = :none,
-        marginalize_random_effects::Bool = true)
+        marginalize_random_effects::Bool = true,
+        offset::Union{Nothing, Real, Symbol, AbstractVector{<:Real}} = nothing)
     inp = _prepare_bayesian_contrast_inputs(fit, target, policy;
         deltas, n_draws, level, mc_level, weighting, cluster, correction)
+    off_res = _resolve_contrast_offset(fit.offset, target, offset)
+    fit_meta = (; fit.metadata..., contrast_offset_mode = off_res.mode,
+        contrast_offset_column = off_res.column)
     m, n_target, w = inp.m, inp.n_target, inp.w
     target_kind = marginalize_random_effects ? :fixed_cohort_marginal : :fixed_cohort_conditional_b0
 
     if fit.status !== :converged
         σ_b_pt = marginalize_random_effects ? sqrt(fit.cluster_scale / (fit.cluster_shape - 1.0)) : 0.0
         θ_pt = fit.family === :nb2 ? exp(fit.log_dispersion_mean) : 1.0
-        η_obs = inp.X_obs * fit.posterior_mean
+        η_obs = off_res.mode === :zero ? inp.X_obs * fit.posterior_mean :
+            inp.X_obs * fit.posterior_mean .+ off_res.values
         μ_obs = sum(i -> w[i] * _marginal_count_mean(η_obs[i], σ_b_pt, fit.family, θ_pt, fit.zero_truncated), 1:n_target)
         μ_pt = [begin
-            η_p = inp.X_policies[j] * fit.posterior_mean
+            η_p = off_res.mode === :zero ? inp.X_policies[j] * fit.posterior_mean :
+                inp.X_policies[j] * fit.posterior_mean .+ off_res.values
             sum(i -> w[i] * _marginal_count_mean(η_p[i], σ_b_pt, fit.family, θ_pt, fit.zero_truncated), 1:n_target) - μ_obs
         end for j in 1:m]
         return _unavailable_bayesian_contrast(μ_pt;
-            deltas = inp.deltas, fit_metadata = fit.metadata,
+            deltas = inp.deltas, fit_metadata = fit_meta,
             design_metadata = fit.design_metadata, target_kind,
             weighting, n_target, level = Float64(level), mc_level = Float64(mc_level),
             n_draws = Int(n_draws), correction, policy_constants = inp.policy_constants)
@@ -524,8 +558,11 @@ function bayesian_policy_contrast(fit::BayesianClusterCountFit, target::Abstract
 
     S = Int(n_draws)
     draws_g = _sample_count_global_draws(fit, S, rng, correction === :psis)
-    η_obs_mat = inp.X_obs * draws_g.beta_draws
-    η_pol_mats = [inp.X_policies[j] * draws_g.beta_draws for j in 1:m]
+    η_obs_mat = off_res.mode === :zero ? inp.X_obs * draws_g.beta_draws :
+        inp.X_obs * draws_g.beta_draws .+ off_res.values
+    η_pol_mats = off_res.mode === :zero ?
+        [inp.X_policies[j] * draws_g.beta_draws for j in 1:m] :
+        [inp.X_policies[j] * draws_g.beta_draws .+ off_res.values for j in 1:m]
     contrast_draws = Matrix{Float64}(undef, m, S)
 
     @inbounds for s in 1:S
@@ -561,7 +598,7 @@ function bayesian_policy_contrast(fit::BayesianClusterCountFit, target::Abstract
 
     return _summarise_bayesian_contrast_draws(contrast_draws;
         deltas = inp.deltas, level = Float64(level), mc_level = Float64(mc_level),
-        S, correction, log_ratios, fit_metadata = fit.metadata,
+        S, correction, log_ratios, fit_metadata = fit_meta,
         design_metadata = fit.design_metadata, target_kind,
         weighting, n_target, policy_constants = inp.policy_constants,
         vi_uncertainty = :structured_laplace_vi)
