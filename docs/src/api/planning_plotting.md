@@ -12,13 +12,22 @@ data-generating processes (DGPs).
 
 Use `plan_targeted_estimation` (or `plan_session_estimation` for single-session
 slices) when working with temporal identification certificates from
-`CausalDynamics.jl`. See [Methods and estimators](../methods.md) for a panel
-example.
+`CausalDynamics.jl`. Pass `selection_certificate` (or call
+`plan_selection_estimation`) to gate estimation on
+`CausalDynamics.SelectionCertificate` recoverability and propagate IPCW
+weighting with analytic EIF variance. Use `plan_transition_estimation` to build
+pooled Δt-aware transition panels from `CausalDynamics.TransitionPanelSpec` and
+wire `delta_t` / `log.(Δt)` effort offsets and unit clustering into
+`CausalTargeted` estimators. See [Methods and estimators](../methods.md) for a
+panel example.
 
 ```@docs
 EstimationPlan
 plan_targeted_estimation
 plan_session_estimation
+plan_selection_estimation
+TransitionEstimationPlan
+plan_transition_estimation
 run_estimation_plan
 plan_sequential
 sequential_spec_from_identification

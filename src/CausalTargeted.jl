@@ -107,6 +107,7 @@ include("planning/mtp_plan.jl")
 include("planning/mtp_execution.jl")
 include("planning/temporal_estimation_plan.jl")
 include("planning/estimation_plan_bridge.jl")
+include("planning/transition_plan_bridge.jl")
 include("lmtp/bootstrap_lmtp.jl")
 include("lmtp/lmtp_contrast.jl")
 
@@ -215,7 +216,8 @@ export identification_certificate, certificate_dict
 export build_run_metadata, metadata_dict, attach_run_metadata!
 export MTPPlan, plan_mtp, summarise_plan
 export plan_sequential, sequential_spec_from_identification
-export EstimationPlan, plan_targeted_estimation, plan_session_estimation
+export EstimationPlan, plan_targeted_estimation, plan_session_estimation, plan_selection_estimation
+export TransitionEstimationPlan, plan_transition_estimation
 export execute_estimand, run_estimation_plan
 export domain_transport_weights, transport_weighted_mean
 

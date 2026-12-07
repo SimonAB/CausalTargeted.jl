@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-07
+
+### Added
+
+- **Selection-certificate → IPSW planning bridge (`plan_selection_estimation`,
+  `selection_certificate` on `plan_targeted_estimation`):** gates estimation on
+  `CausalDynamics.SelectionCertificate` recoverability and automatically
+  propagates `handle_missing = :ipcw`, `weight_truncation = false`, and
+  selection-adjustment covariates into analytic IPCW EIF estimation.
+- **Δt-aware transition-panel bridge (`TransitionEstimationPlan`,
+  `plan_transition_estimation`, `run_estimation_plan(::TransitionEstimationPlan)`):**
+  connects `CausalDynamics.TransitionPanelSpec` / `build_transition_rows` to
+  `:discrete_lmtp`, `:bayesian_cluster_hurdle` (with `:log_delta_t` effort
+  offset), and `:cluster_permutation` with unit clustering.
+
 ## [0.8.0] - 2026-12-07
 
 ### Added

@@ -29,9 +29,11 @@ end
 
 """
     run_estimation_plan(df, plan; arm_hi, arm_ref, levels, policy, kwargs...) -> NamedTuple
+    run_estimation_plan(plan::TransitionEstimationPlan; kwargs...)
 
 Run the CausalTargeted engine named in `plan` using column names from
-[`plan_targeted_estimation`](@ref) or [`plan_session_estimation`](@ref).
+[`plan_targeted_estimation`](@ref), [`plan_session_estimation`](@ref),
+[`plan_selection_estimation`](@ref), or [`plan_transition_estimation`](@ref).
 
 For `:discrete_lmtp`, pass `arm_hi`, `arm_ref`, and `levels` to call
 [`run_discrete_lmtp_contrast`](@ref), or pass `policy` for a single
@@ -39,6 +41,11 @@ For `:discrete_lmtp`, pass `arm_hi`, `arm_ref`, and `levels` to call
 
 For `:two_part_discrete_lmtp`, pass `arm_hi`, `arm_ref`, and `levels`; uses
 `plan.presence_col` and `plan.intensity_col`.
+
+When `plan` carries a recoverable `CausalDynamics.SelectionCertificate`,
+`handle_missing = :ipcw` and `weight_truncation = false` are forwarded
+automatically so analytic IPCW EIF variance is returned. Non-recoverable
+`SelectionCertificate` plans are rejected with an `ArgumentError`.
 
 Remaining `kwargs` are forwarded to the runner (e.g. `folds`, `rng`,
 `learners_outcome`, `cluster`). When omitted, [`recommend_run_options`](@ref)
@@ -83,11 +90,23 @@ function run_estimation_plan(
         end
         @warn("EstimationPlan not graphically identifiable; running as exploratory: $est_plan")
     end
+    if est_plan.selection_certificate !== nothing && !est_plan.selection_certificate.recoverable
+        throw(ArgumentError(
+            "SelectionCertificate is not recoverable (status=:" *
+            "$(est_plan.selection_certificate.status)); refusing to estimate: " *
+            "$(est_plan.selection_certificate.note)",
+        ))
+    end
     identification_status = est_plan.identifiable ? :identified : :not_identified_by_procedure
+    selection_tags = est_plan.selection_certificate === nothing ? NamedTuple() : (;
+        selection_recoverable = est_plan.selection_certificate.recoverable,
+        selection_status = est_plan.selection_certificate.status,
+        handle_missing = est_plan.handle_missing,
+    )
     tag = result -> merge(result, (;
         identification_status = identification_status,
         identifiable = est_plan.identifiable,
-    ))
+    ), selection_tags)
     if est_plan.estimability === :underpowered
         @warn("Empirical support below threshold: min_complete_n=$(est_plan.min_complete_n)")
     elseif est_plan.estimability === :structural_skip
@@ -113,13 +132,18 @@ function run_estimation_plan(
     else
         NamedTuple()
     end
+    missing_kw = est_plan.handle_missing === :drop ? NamedTuple() :
+        (handle_missing = est_plan.handle_missing,)
+    trunc_kw = est_plan.weight_truncation === nothing ? NamedTuple() :
+        (weight_truncation = est_plan.weight_truncation,)
     shared = (;
         baseline = est_plan.baseline,
         folds,
         learners_outcome,
         rng,
     )
-    discrete_shared = merge(shared, family_kw)
+    discrete_shared = merge(shared, family_kw, missing_kw, trunc_kw)
+    two_part_shared = merge(shared, missing_kw, trunc_kw)
 
     if est_plan.engine === :discrete_lmtp
         if arm_hi !== nothing && arm_ref !== nothing
@@ -170,7 +194,7 @@ function run_estimation_plan(
             arm_hi = arm_hi,
             arm_ref = arm_ref,
             levels = levels,
-            shared...,
+            two_part_shared...,
             family_presence = :binomial,
             family_intensity = :gaussian,
             kwargs...,

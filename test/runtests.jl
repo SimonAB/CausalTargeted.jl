@@ -90,6 +90,7 @@ println(stderr, "TEST_IMPORTS_DONE (group=$(_TEST_GROUP))"); flush(stderr)
         @include_test "test_discrete_lmtp.jl"
         @include_test "test_family_outcome.jl"
         @include_test "test_estimation_plan_bridge.jl"
+        @include_test "test_selection_transition_bridge.jl"
         @include_test "test_panel_path.jl"
         @include_test "test_two_part_lmtp.jl"
         @include_test "test_count_lmtp.jl"
