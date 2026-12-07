@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-07
+
+### Added
+
+- **Blocked cluster permutation inference (`ClusterPermutationResult`,
+  `cluster_permutation_contrast`):** exact or Monte Carlo cluster-level
+  randomisation inference for cluster-assigned contrasts with optional block
+  stratification.
+- **Count and hurdle exposure/offset support:** `fit_bayesian_cluster_count`
+  and `fit_bayesian_cluster_hurdle` now support explicit exposure/offset terms
+  for rate-based count and hurdle models.
+
+### Fixed
+
+- Empty positive-only hurdle and discrete LMTP samples now return
+  `inference_status = :empty_sample` with `NaN` estimate/uncertainty and
+  `positivity.ok = false` instead of a vacuous `:trivial` zero contrast (#50).
+
+### Changed
+
+- Widened `CausalDynamics` compat to include `0.8`.
+
 ## [0.6.1] - 2026-12-05
 
 ### Changed

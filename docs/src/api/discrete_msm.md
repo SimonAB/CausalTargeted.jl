@@ -38,6 +38,16 @@ run_two_part_discrete_lmtp_contrast
 bootstrap_two_part_discrete_lmtp_contrast
 ```
 
+## Blocked cluster permutation inference
+
+Exact or Monte Carlo cluster-level randomisation inference for cluster-assigned
+contrasts with optional stratification/blocking.
+
+```@docs
+ClusterPermutationResult
+cluster_permutation_contrast
+```
+
 ## Repeated-outcome & parametric MSMs
 
 ```@docs
