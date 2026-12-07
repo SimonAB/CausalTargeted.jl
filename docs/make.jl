@@ -23,9 +23,10 @@ makedocs(
     pages = [
         "Home" => "index.md",
         "Choosing an approach" => "orientation.md",
-        "Getting Started" => "getting-started.md",
+        "Worked examples" => "getting-started.md",
         "Tutorials" => [
             "Estimate a continuous exposure shift" => "tutorial-policy.md",
+            "Incomplete & irregular follow-up" => "tutorial-observation.md",
         ],
         "Guides" => [
             "Methods & estimators" => "methods.md",

@@ -112,3 +112,7 @@ bundled inside this package.
 - [DAGMakie.jl](https://github.com/SimonAB/DAGMakie.jl) — DAG figures
 - [TMLE.jl](https://github.com/TARGENE/TMLE.jl) — point-treatment CM / ATE / AIE
 - [CDCS book](https://simonab.github.io/causal-dynamics-book/) — narrative companion; stress harness under `scripts/stress_harness/`
+
+## Selection bias
+
+- Hernán, M. A., Hernández-Díaz, S., & Robins, J. M. (2004). A structural approach to selection bias. *Epidemiology*, *15*(5), 615–625. [doi:10.1097/01.ede.0000135174.63482.43](https://doi.org/10.1097/01.ede.0000135174.63482.43) — key `Hernan2004`

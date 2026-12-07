@@ -12,18 +12,6 @@ match `references.bib` in the CDCS book. Engine naming (`:lmtp` / `:mediation`,
 not “crumble”) is summarised in
 [NAMING.md](https://github.com/SimonAB/CausalTargeted.jl/blob/main/NAMING.md).
 
-## Boundary with confounded offline reinforcement learning
-
-Recent causal offline-RL work studies continuous-action policy learning when the
-behaviour policy uses latent state that is only partially recorded in the offline
-dataset. That problem is adjacent to, but not the same as, LMTP estimation:
-`CausalTargeted` estimates declared treatment-policy functionals, whereas
-offline-RL algorithms learn value functions and policies under sequential
-feedback. The package therefore does not expose flow-matching Q-learning. A
-future bridge may consume CausalDynamics observation and policy declarations, but
-robust lower-bound objectives and expressive continuous-action learners belong in
-an optional RL extension or separate package.
-
 ## Modified treatment policies and LMTP
 
 The [continuous exposure tutorial](tutorial-policy.md) fits a point-treatment
@@ -727,3 +715,15 @@ See the [Small-*n* checklist](small_n.md).
 - That tipping-point / partial-*R*² helpers replace design-based identification.
 - That Super Learner at *n* ≈ 30 recovers oracle rates—diagnostics exist precisely because
   they often do not.
+
+## Boundary with confounded offline reinforcement learning
+
+Recent causal offline-RL work studies continuous-action policy learning when the
+behaviour policy uses latent state that is only partially recorded in the offline
+dataset. That problem is adjacent to, but not the same as, LMTP estimation:
+`CausalTargeted` estimates declared treatment-policy functionals, whereas
+offline-RL algorithms learn value functions and policies under sequential
+feedback. The package therefore does not expose flow-matching Q-learning. A
+future bridge may consume CausalDynamics observation and policy declarations, but
+robust lower-bound objectives and expressive continuous-action learners belong in
+an optional RL extension or separate package.

@@ -38,6 +38,19 @@ Custom `dagplot` layouts use [`edge_routing`](https://simonab.github.io/DAGMakie
 Papers implemented in each section are named at the section opening; the full
 map is in [Methods](methods.md) and [References](references.md).
 
+## Reading these examples
+
+For one analysis developed from the scientific question to its interpretation,
+begin with the [continuous exposure shift](tutorial-policy.md). This page is a collection
+of worked examples for consulting as the design or estimand changes. Each named
+example starts a separate analysis; variables reused between examples do not
+represent one continuing cohort.
+
+```@contents
+Pages = ["getting-started.md"]
+Depth = 2
+```
+
 ## 1. Identify, then estimate a δ-grid (LMTP)
 
 Implements continuous MTP / LMTP point-treatment grids of Díaz et al. (2023,
@@ -299,15 +312,16 @@ fig, _, _ = dagplot_mediation(["A", "M", "Y"];
 fig
 ```
 
-**Graph (NDE / NIE).** Direct effect on `A → Y`, indirect via `A → M` (δ = 0.5).
+**Graph (direct and indirect contrasts).** Aggregate contrast labels summarise
+the decomposition; they are not structural edge coefficients. Direct effect on `A → Y`, indirect via `A → M` (δ = 0.5).
 
 ```@example mediation-walk
 using Graphs: edges, src, dst
 
 g_med, _ = mediation_graph(["A", "M", "Y"])
 elookup = Dict(
-    (1, 3) => "NDE\n$(round(d.nde; digits = 2))",
-    (1, 2) => "NIE\n$(round(d.nie; digits = 2))",
+    (1, 3) => "Direct\n$(round(d.nde; digits = 2))",
+    (1, 2) => "Indirect\n$(round(d.nie; digits = 2))",
 )
 fig, _, _ = dagplot_mediation(["A", "M", "Y"];
     elabels = structural_edge_labels(g_med, [

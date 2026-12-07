@@ -8,7 +8,7 @@ How would mean health change if each animal's baseline log parasite burden
 were lowered by half a unit? This synthetic example starts with the exposure
 policy and causal graph, then estimates the contrast and checks what the
 reported uncertainty supports. Run the Julia examples with CausalTargeted,
-CausalDynamics, Graphs and StableRNGs in your environment.
+CausalDynamics, DAGMakie and StableRNGs in your environment.
 
 ## Define the exposure policies
 
@@ -37,14 +37,23 @@ works through how to read that result and what happens if a common cause is
 unmeasured.
 
 ```@example exposure-policy
-using CausalTargeted, CausalDynamics, Graphs, StableRNGs
+using CausalTargeted, CausalDynamics, DAGMakie, StableRNGs
+nothing # hide
+```
 
-graph = DiGraph(3)
-for edge in [(1, 2), (1, 3), (2, 3)]
-    add_edge!(graph, edge...)
+```@example exposure-policy
+study = @dag begin
+    W → A
+    W → Y
+    A → Y
+    exposure = A
+    outcome = Y
 end
+(; graph, id_to_idx) = derive_graph(study)
+g = graph
+names = Dict(index => Symbol(id.value) for (id, index) in id_to_idx)
 query = TotalEffectQuery(:A, :Y)
-identification = identify(graph, query; node_names = [:W, :A, :Y])
+identification = identify(g, query; node_names = names)
 @assert identification.identifiable && identification.adjustment == [:W]
 
 data, truth = simulate_linear_mtp(500; β_a = -0.5, rng = StableRNG(29))
@@ -60,6 +69,21 @@ whole real line. A large shift can still move observations into thin
 conditional tails. See
 [Díaz et al. (2023), §3](https://doi.org/10.1080/01621459.2021.1955691) and
 [Petersen et al. (2012)](https://doi.org/10.1177/0962280210386207).
+
+## From outcome prediction to a causal contrast
+
+The outcome regression predicts health given burden and age. Averaging those
+predictions at shifted burdens gives a plug-in estimate of the policy mean.
+Exposure modelling supplies density ratios that describe how the policy changes
+the exposure distribution. The estimator uses these ratios with outcome residuals
+to correct the initial estimate. Both fitted components are called *nuisance*
+models because the target is the policy contrast, rather than their coefficients.
+
+Cross-fitting estimates these components on training folds and evaluates them
+on held-out animals. This separates each animal’s contribution from the models
+trained for it; it does not remove confounding omitted from the causal model.
+The targeted update then adjusts the initial outcome predictions using the
+policy-specific weighted residual information. [Díaz et al. (2023)](https://doi.org/10.1080/01621459.2021.1955691)
 
 ## Estimate the policy contrast
 
@@ -186,3 +210,22 @@ If the next question is how an effect acts through a measured intermediate,
 define a mediation estimand using the
 [CausalMediation tutorial](https://simonab.github.io/CausalMediation.jl/dev/tutorial-mediation/).
 The shift contrast here reports the total effect of changing burden on health.
+
+## Inspect the same model with the data
+
+The graph and complete numeric synthetic data can also be inspected together
+in CausalWorkbench. This optional live session uses the authored `study` from
+above; no second graph is needed.
+
+```julia
+using CausalWorkbench, Bonito
+server = dag_studio(study, data)
+# After inspecting the model and data:
+close(server)
+```
+
+Compare the declared roles, graphical implications and available estimation
+settings with the analysis above. Tests of graphical implications can challenge
+assumptions under their statistical conditions; passing them does not establish
+that the graph is causally correct. The live estimation settings must still
+match the chosen policy contrast. See the [workbench guide](https://simonab.github.io/CausalWorkbench.jl/dev/guide/).

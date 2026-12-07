@@ -88,6 +88,12 @@ Liu et al. (2024) on stochastic / modern mediation; van der Laan & Rose on TMLE 
 Super Learner; and Cinelli & Hazlett (2020) on partial-*R*² sensitivity. BibTeX
 keys such as `diaz2023lmtp` live in the CDCS book `references.bib`.
 
+## Observation and follow-up
+
+For incomplete outcomes or unequal visit intervals, continue with
+[selection-adjusted estimation and transition planning](tutorial-observation.md).
+Keep the target population and elapsed time explicit before choosing an engine.
+
 ## Quick start
 
 For step-by-step walk-throughs (identify → LMTP, mediation, sequential LMTP,
