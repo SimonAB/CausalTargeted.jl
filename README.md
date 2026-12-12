@@ -21,7 +21,7 @@ Defaults favour small-to-moderate sample sizes. Identification is delegated to
 **Design principles:** [DESIGN.md](DESIGN.md) · [NAMING.md](NAMING.md) ·
 [BOUNDARIES.md](BOUNDARIES.md) · [ecosystem](https://github.com/SimonAB/causal-dynamics-book/blob/main/packages/DESIGN_PRINCIPLES.md)
 
-> On the Julia **General** registry (`Pkg.add("CausalTargeted")`). Requires Julia **1.12+**.
+> On the Julia **General** registry (`Pkg.add("CausalTargeted")`). The current development version requires Julia **1.13+**.
 > Hard dependency [CausalDynamics.jl](https://github.com/SimonAB/CausalDynamics.jl);
 > optional [CausalMediation.jl](https://github.com/SimonAB/CausalMediation.jl) for mediation façades.
 > Registry tracking: [REGISTRATION.md](REGISTRATION.md).
@@ -148,7 +148,7 @@ describes the boundaries between these packages and related R/Python tools.
 
 CI runs the full suite on Julia **1.13** on Linux and macOS, resolving
 CausalDynamics and CausalMediation from General. Focused logistic checks cover
-Julia **1.12/1.13** with RxInfer **4/5/6**. Default `Pkg.test` keeps API and
+Julia **1.13** with RxInfer **6**. Default `Pkg.test` keeps API and
 invalid-input coverage; set `UNIT_STRESS=1` (alias `CT_UNIT_STRESS=1`) for
 multi-seed recovery, MixedModels/NB2 trajectory recovery, and the estimand ×
 `handle_missing` strategy matrix. Quarto stress notebooks extend coverage to

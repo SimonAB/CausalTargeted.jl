@@ -26,13 +26,12 @@ jobs:
       - uses: julia-actions/cache@v3
       - name: Install dependencies
         run: |
-          # Sibling packages and the CausalInference cdcs-fork come from
-          # docs/Project.toml [sources]. Do not Pkg.add DAGMakie here: that can
-          # pin a stale CausalDynamics and make 0.7 ↔ DAGMakie 0.4 unsatisfiable.
+          # Sibling package sources come from docs/Project.toml [sources].
+          # Do not Pkg.add DAGMakie here; it can select a stale dependency set.
           julia --project=docs -e '
             using Pkg
             Pkg.develop(PackageSpec(path=pwd()))
-            Pkg.update(["CausalDynamics", "DAGMakie", "CausalMediation", "CausalInference"])
+            Pkg.update(["CausalDynamics", "DAGMakie", "CausalMediation"])
             Pkg.resolve()
             Pkg.instantiate()'
       - name: Build and deploy documentation

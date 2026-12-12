@@ -2,7 +2,6 @@
 CSV = "336ed68f-0bac-5ca0-87d4-7b16caf5d00b"
 CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
 CausalDynamics = "823b1367-efac-4af0-bbfc-73ee462bce07"
-CausalInference = "8e462317-f959-576b-b3c1-403f26cec956"
 CausalMediation = "f5484d8f-70ea-4f9b-aeb6-8bd66abb6736"
 CausalTargeted = "c4a754ed-8f2a-4b1c-9d3e-1f0a2b3c4d5e"
 DAGMakie = "4e3bd891-6b6d-4d36-a31e-f0404dd10c7d"
@@ -26,7 +25,6 @@ Turing = "fce5fe82-541a-59a6-adf8-730c64b5f9a0"
 
 [sources]
 CausalDynamics = {rev = "main", url = "https://github.com/SimonAB/CausalDynamics.jl.git"}
-CausalInference = {rev = "cdcs-fork", url = "https://github.com/SimonAB/CausalInference.jl.git"}
 CausalMediation = {rev = "main", url = "https://github.com/SimonAB/CausalMediation.jl.git"}
 CausalTargeted = {path = ".."}
 DAGMakie = {rev = "main", url = "https://github.com/SimonAB/DAGMakie.jl.git"}
@@ -34,7 +32,7 @@ DAGMakie = {rev = "main", url = "https://github.com/SimonAB/DAGMakie.jl.git"}
 [compat]
 CSV = "0.10"
 CairoMakie = "0.13, 0.14, 0.15"
-CausalDynamics = "0.6, 0.7, 0.8"
+CausalDynamics = "0.9"
 DataFrames = "1"
 Documenter = "1"
 FastGaussQuadrature = "1"
@@ -45,8 +43,8 @@ Makie = "=0.24.8"
 MixedModels = "5"
 NLopt = "0.6, 1"
 OptimizationOptimJL = "=0.4.8"
-RxInfer = "4, 5, 6"
+RxInfer = "6"
 SpecialFunctions = "2"
 StableRNGs = "1"
 StatsModels = "0.6, 0.7"
-julia = "1.12, 1.13"
+julia = "1.13"

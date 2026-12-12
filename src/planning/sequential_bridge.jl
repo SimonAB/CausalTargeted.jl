@@ -1,12 +1,7 @@
 """Bridge CausalDynamics temporal identification → [`SequentialPolicy`](@ref)."""
 
-"""Default wide-column naming; delegates to CausalDynamics when registered."""
-function _default_panel_column_name(var::Symbol, t::Integer)
-    if isdefined(CausalDynamics, :panel_column_name)
-        return CausalDynamics.panel_column_name(var, t)
-    end
-    return Symbol(string(var), Int(t))
-end
+"""Default wide-column naming, delegated to CausalDynamics."""
+_default_panel_column_name(var::Symbol, t::Integer) = CausalDynamics.panel_column_name(var, t)
 
 """
     plan_sequential(spec, id_result; shift) -> SequentialPolicy

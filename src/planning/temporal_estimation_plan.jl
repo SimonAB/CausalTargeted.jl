@@ -1,7 +1,5 @@
-const _SelectionCertT = isdefined(CausalDynamics, :SelectionCertificate) ?
-    CausalDynamics.SelectionCertificate : Any
-const _TransitionSpecT = isdefined(CausalDynamics, :TransitionPanelSpec) ?
-    CausalDynamics.TransitionPanelSpec : Any
+const _SelectionCertT = CausalDynamics.SelectionCertificate
+const _TransitionSpecT = CausalDynamics.TransitionPanelSpec
 
 """
     EstimationPlan

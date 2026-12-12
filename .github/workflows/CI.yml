@@ -43,14 +43,6 @@ jobs:
             os: ubuntu-latest
             group: extended
             coverage: true
-          - version: '1.12'
-            os: ubuntu-latest
-            group: core
-            coverage: false
-          - version: '1.12'
-            os: ubuntu-latest
-            group: extended
-            coverage: false
           - version: '1.13'
             os: macos-latest
             group: all
@@ -121,58 +113,6 @@ jobs:
       - name: Test logistic extension compatibility
         env:
           RXINFER_VERSION: '6'
-          JULIA_PKG_PRECOMPILE_AUTO: '0'
-        run: |
-          julia --project=. --startup-file=no --threads=auto -e '
-            using Pkg
-            root = pwd()
-            Pkg.activate(temp=true)
-            Pkg.develop(PackageSpec(path=root))
-            Pkg.add([
-              PackageSpec(name="RxInfer", version=ENV["RXINFER_VERSION"]),
-              PackageSpec(name="GraphPPL"),
-              PackageSpec(name="DataFrames"),
-              PackageSpec(name="Distributions"),
-              PackageSpec(name="FastGaussQuadrature"),
-              PackageSpec(name="QuadGK"),
-            ])
-            Pkg.status()
-            using Test, RxInfer, GraphPPL, CausalTargeted
-            for file in ("test_logistic_engine.jl", "test_bayesian_logistic.jl", "test_bayesian_policy_support.jl", "test_logistic_quadrature.jl", "test_logistic_tails.jl")
-              include(joinpath(root, "test", file))
-            end
-          '
-
-  logistic-compatibility-matrix:
-    name: Logistic matrix - Julia ${{ matrix.version }} - RxInfer ${{ matrix.rxinfer }}
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - version: '1.13'
-            rxinfer: '4'
-          - version: '1.13'
-            rxinfer: '5'
-          - version: '1.12'
-            rxinfer: '4'
-          - version: '1.12'
-            rxinfer: '5'
-          - version: '1.12'
-            rxinfer: '6'
-    steps:
-      - uses: actions/checkout@v7
-      - uses: julia-actions/setup-julia@v3
-        with:
-          version: ${{ matrix.version }}
-      - uses: julia-actions/cache@v3
-      - name: Test logistic extension compatibility
-        env:
-          RXINFER_VERSION: ${{ matrix.rxinfer }}
           JULIA_PKG_PRECOMPILE_AUTO: '0'
         run: |
           julia --project=. --startup-file=no --threads=auto -e '

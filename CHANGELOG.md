@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-12
+
+### Changed
+
+- Require Julia 1.13+, CausalDynamics 0.9, and RxInfer 6.
+- Drop soft `isdefined` guards for CausalDynamics selection and transition
+  APIs; require those symbols directly.
+- Keep optional learner backends (EvoTrees / MLJ) out of the core test group
+  and assert that their extensions stay unloaded there.
+
 ## [0.9.0] - 2026-12-07
 
 ### Added

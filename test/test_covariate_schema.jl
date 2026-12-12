@@ -321,9 +321,10 @@ import CausalTargeted: CovariateSchema, fit_covariate_schema, transform_covariat
         df = DataFrame(A = A, x = x, site = site)
         schema = fit_covariate_schema(df, [:x, :site])
         X = design_matrix(schema, df; treatment = :A)
-        # Schema encoding contract: continuous SL and one tree learner suffice.
-        # Broader learner matrices live in test_tree_learners / test_mlj_ext.
-        for learner in (:glm, :mean, :evotree)
+        # The core group exercises built-in learners. Extended/all groups also
+        # retain the encoded-matrix contract for the optional tree backend.
+        learners = _RUN_EXTENDED ? (:glm, :mean, :evotree) : (:glm, :mean)
+        for learner in learners
             fit = fit_super_learner(
                 X, y;
                 learners = (learner,),

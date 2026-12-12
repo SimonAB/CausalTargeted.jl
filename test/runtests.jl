@@ -16,12 +16,6 @@ using Random
 using StableRNGs
 using Statistics
 using Test
-using EvoTrees
-using MLJ
-using MLJLinearModels
-using MLJDecisionTreeInterface
-using MLJXGBoostInterface
-
 import CausalMediation  # load weakdep / extension without clashing CT façade exports
 const _HAS_CAUSAL_MEDIATION = true
 
@@ -35,14 +29,36 @@ _TEST_GROUP in ("all", "core", "extended") || error(
 const _RUN_CORE = _TEST_GROUP in ("all", "core")
 const _RUN_EXTENDED = _TEST_GROUP in ("all", "extended")
 
+# Keep the core test group free of optional learner backends. The extended
+# group below retains their integration coverage.
+if _RUN_EXTENDED
+    @eval using EvoTrees
+    @eval using MLJ
+    @eval using MLJLinearModels
+    @eval using MLJDecisionTreeInterface
+    @eval using MLJXGBoostInterface
+end
+
 println(stderr, "TEST_IMPORTS_DONE (group=$(_TEST_GROUP))"); flush(stderr)
 
 @testset "CausalTargeted" begin
+    if _TEST_GROUP == "core"
+        @testset "Optional learner backends remain unloaded" begin
+            for extension in (
+                :CausalTargetedEvoTreesExt,
+                :CausalTargetedMLJDecisionTreeExt,
+                :CausalTargetedMLJExt,
+                :CausalTargetedMLJFluxExt,
+                :CausalTargetedMLJXGBoostExt,
+            )
+                @test Base.get_extension(CausalTargeted, extension) === nothing
+            end
+        end
+    end
     if _RUN_CORE
         @include_test "test_test_progress.jl"
         @include_test "test_project_sources.jl"
         @include_test "test_aqua.jl"
-        @include_test "test_covariate_schema.jl"
     end
     if _RUN_EXTENDED
         @include_test "test_bayesian_gcomp.jl"
@@ -53,6 +69,7 @@ println(stderr, "TEST_IMPORTS_DONE (group=$(_TEST_GROUP))"); flush(stderr)
         @include_test "test_bayesian_cluster_count.jl"
         @include_test "test_bayesian_cluster_hurdle_offset.jl"
     end
+    @include_test "test_covariate_schema.jl"
     if _RUN_CORE
         @include_test "test_missing_data.jl"
         @include_test "test_missingness_edge_cases.jl"
