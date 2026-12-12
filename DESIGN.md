@@ -100,3 +100,21 @@ stay in the book.
 3. Thread **`IdentificationResult`** / certificate through any new high-level entry point.
 4. Add tests with **`simulate_*`** DGPs; document exports with docstrings and one runnable example.
 5. Bump compat on **CausalDynamics** when relying on new identification fields.
+
+## Longitudinal prediction-powered inference
+
+The unit of independent sampling is the subject. The unit of weighting is
+the smallest prespecified visit set covering an estimating contribution.
+A visit may participate in several terms. Each term belongs to exactly one
+set. A change of marginal means uses the joint mean vector, whereas a
+within-subject slope requires a pair. Neither operation identifies a causal
+intervention without additional assumptions.
+
+The PPI engine separates the full-data target, observation model, and
+externally supplied scores. It fits every reference root separately before
+combining subject influence contributions. This preserves dependence between
+roots, including the common fitted observation mechanism. Ordinary IPCW
+preprocessing would change the weights and omit these derivatives. Singular
+contrasts can be projected out, while an unidentified component equation
+must fail. See [the worked tutorial](docs/src/ppi.md) and
+[Li, Chen & Wu (2026), Theorem 1 and Supplement §S3.7](https://arxiv.org/html/2612.15781v1).

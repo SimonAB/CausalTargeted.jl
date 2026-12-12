@@ -27,6 +27,7 @@ makedocs(
         "Tutorials" => [
             "Estimate a continuous exposure shift" => "tutorial-policy.md",
             "Incomplete & irregular follow-up" => "tutorial-observation.md",
+            "Longitudinal prediction-powered inference" => "ppi.md",
         ],
         "Guides" => [
             "Methods & estimators" => "methods.md",

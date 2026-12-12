@@ -71,6 +71,9 @@ include("lmtp/two_part_discrete_lmtp.jl")
 # Positivity, missing data & grid execution
 include("diagnostics/positivity.jl")
 include("diagnostics/missing_data.jl")
+include("ppi/engine.jl")
+include("ppi/inference.jl")
+include("ppi/dr.jl")
 include("diagnostics/imputation/posterior.jl")
 include("lmtp/lmtp_grid.jl")
 
@@ -226,6 +229,9 @@ export tmle_score_diagnostics, tmle_fluctuation_objective, optimise_tmle_fluctua
 export diagnostics_dict
 export positivity_report, positivity_markdown, attach_positivity_summary!
 export screen_feasible_additive_shifts
+export LongitudinalPPISpec, LongitudinalPPIResult, run_longitudinal_ppi, run_dr_longitudinal_ppi
+export KnownObservation, LogisticObservation, VisitMeans, VisitMeanChange
+export LongitudinalLinearModel, PairwiseSlope
 export MissingDataResult, complete_numeric_column
 export impute_covariates_mean!, ipcw_weights, handle_missing_data, weighted_influence_summary
 export attach_missingness_metadata!, missingness_metadata, with_missingness

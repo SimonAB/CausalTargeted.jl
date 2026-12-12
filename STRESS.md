@@ -52,3 +52,42 @@ eSL-inside-dSL, and interventional factor-`A` mediation (continuous `M`) have
 recovery chunks in the notebook. Remaining: mediation PPL complete-case
 bootstrap, sequential/survival Monte Carlo oracles, R `lmtp` concordance (see
 `scripts/synthetic_benchmark/` in the book repo).
+
+## Longitudinal prediction-powered inference
+
+Run the focused oracle, derivative and coverage checks in the package environment
+after instantiation. The optional regression alarm uses 200 independent panels.
+
+```bash
+UNIT_STRESS=1 julia --project=. --threads=auto test/test_ppi_validation.jl
+```
+
+From the CDCS checkout, run the simulation drivers below. The default pilot for
+the two published designs checks code paths only. The reference setting uses
+1,000 replicates at 5,000 and 50,000 subjects respectively. The latter is
+computationally intensive because each trajectory fit can require 15 masks.
+
+```bash
+julia --project=. --threads=auto scripts/stress_harness/test_ppi_validation.jl
+PPI_TIER=development PPI_WORKERS=4 julia --project=. --threads=auto scripts/stress_harness/run_ppi_validation.jl
+PPI_TIER=reference PPI_WORKERS=4 julia --project=. --threads=auto scripts/stress_harness/run_ppi_validation.jl
+STRESS_SEEDS=1000 julia --project=. --threads=4 scripts/stress_harness/run_ppi_surveillance.jl
+STRESS_SEEDS=1000 julia --project=. --threads=4 scripts/stress_harness/run_ppi_dr.jl
+```
+
+The first simulation driver fingerprints the source and resumes matching
+checkpoints. Select a single design with `PPI_STUDY=I` or `PPI_STUDY=II`.
+The two other drivers require explicit `PPI_RESUME=1` for unchanged code.
+Keep per-replicate data in the ignored harness output directory.
+Summaries distinguish population truth from an unmasked sample estimate.
+Inspect failed fits and support before comparing interval widths.
+Coverage and bias flags at three Monte Carlo standard errors and standard
+error ratios outside 0.9–1.1 warrant investigation across repeated runs.
+
+The designs follow [Li, Chen & Wu (2026), §§5 and S5](https://arxiv.org/html/2612.15781v1).
+We compare the paper's working-independence estimators and complete-data
+benchmarks. Multiple imputation and exchangeable GEE are outside this comparison.
+The second simulation assumes independent Bernoulli(0.5) treatment and standard
+normal baseline risk where v1 omits these distributions. The separate DR driver
+uses the history-dependent observation mechanism in S33 and a shared external
+cohort of 200,000. Omitting the correction provides the misspecified comparator.

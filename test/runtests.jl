@@ -72,6 +72,11 @@ println(stderr, "TEST_IMPORTS_DONE (group=$(_TEST_GROUP))"); flush(stderr)
     @include_test "test_covariate_schema.jl"
     if _RUN_CORE
         @include_test "test_missing_data.jl"
+        @include_test "test_ppi_engine.jl"
+        @include_test "test_ppi_dr.jl"
+        @include_test "test_ppi_inference.jl"
+        @include_test "test_ppi_validation.jl"
+        @include_test "test_ppi_bridge.jl"
         @include_test "test_missingness_edge_cases.jl"
         if _UNIT_STRESS
             @include_test "test_missing_strategies_matrix.jl"

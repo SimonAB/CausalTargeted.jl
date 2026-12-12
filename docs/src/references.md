@@ -116,3 +116,9 @@ bundled inside this package.
 ## Selection bias
 
 - Hernán, M. A., Hernández-Díaz, S., & Robins, J. M. (2004). A structural approach to selection bias. *Epidemiology*, *15*(5), 615–625. [doi:10.1097/01.ede.0000135174.63482.43](https://doi.org/10.1097/01.ede.0000135174.63482.43) — key `Hernan2004`
+
+## Longitudinal prediction-powered inference
+
+- Angelopoulos, A. N., Bates, S., Fannjiang, C., Jordan, M. I. & Zrnic, T. (2023). [Prediction-powered inference](https://doi.org/10.1126/science.adi6000). *Science*, 382, 669–674. Key `angelopoulos2023ppi`.
+- Robins, J. M., Rotnitzky, A. & Zhao, L. P. (1995). [Analysis of semiparametric regression models for repeated outcomes in the presence of missing data](https://doi.org/10.1080/01621459.1995.10476493). *Journal of the American Statistical Association*, 90, 106–121. Key `robins1995repeated`.
+- Li, K., Chen, X. & Wu, Z. (2026). [Longitudinal prediction-powered inference](https://arxiv.org/abs/2612.15781v1). Preprint, version 1. Key `li2026longitudinalppi`.

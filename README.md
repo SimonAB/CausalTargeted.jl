@@ -18,6 +18,11 @@ CausalMediation package.
 Defaults favour small-to-moderate sample sizes. Identification is delegated to
 [CausalDynamics.jl](https://github.com/SimonAB/CausalDynamics.jl).
 
+For intermittently observed outcomes, the [longitudinal prediction-powered
+inference tutorial](docs/src/ppi.md) uses external scores to improve precision
+under sequential MAR. It covers both VA-PPI reference groups and an experimental
+doubly robust extension for linear models.
+
 **Design principles:** [DESIGN.md](DESIGN.md) · [NAMING.md](NAMING.md) ·
 [BOUNDARIES.md](BOUNDARIES.md) · [ecosystem](https://github.com/SimonAB/causal-dynamics-book/blob/main/packages/DESIGN_PRINCIPLES.md)
 

@@ -18,6 +18,11 @@ shift](tutorial-policy.md) follows a synthetic study from the causal graph to a
 policy contrast. The browser exercise compares effect estimates and uncertainty
 across shifts and weight settings.
 
+**Have predictions at visits without a reference measurement?**
+[Longitudinal prediction-powered inference](ppi.md) uses observed outcomes
+to estimate a population trajectory and shows how auxiliary predictions
+can improve precision.
+
 CausalTargeted implements cross-fitted targeted estimators for continuous and
 longitudinal exposures, including longitudinal modified treatment policies
 (LMTP; Díaz et al., 2023,

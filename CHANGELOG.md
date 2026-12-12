@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Longitudinal prediction-powered inference for intermittent outcomes, with
+  visit-set weighting, filtered and missing-exact references, known or fitted
+  observation probabilities and joint subject-level inference. Includes an
+  executable surveillance example and independent numerical checks.
+- Experimental DR-VA-PPI for singleton linear scores with externally supplied
+  conditional means and a separately estimated augmentation matrix.
+
 ## [0.9.1] - 2026-12-12
 
 ### Changed

@@ -4,6 +4,12 @@
 
 ## CausalTargeted.jl (this package)
 
+- Longitudinal prediction-powered inference estimates full-data estimating
+  equation roots under sequential MAR and positivity. The analyst supplies
+  admissible external predictions. The package fits observation models and
+  propagates their uncertainty. It assumes independent subjects. It neither
+  recovers MNAR outcomes nor establishes causal identification.
+
 - Cross-fitted nuisances and SuperLearner stacks
 - LMTP / sequential LMTP / thin survival LMTP, δ-grids, planning, parallel execution, run metadata
 - **Repeated-outcome MSM** (`RepeatedOutcomeMSM` / `run_repeated_outcome_msm`):
