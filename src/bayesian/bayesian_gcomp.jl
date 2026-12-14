@@ -173,9 +173,12 @@ end
         basis=nothing, identification=nothing, handle_missing=:error,
         observation_variance=nothing)
 
-Fit a Gaussian outcome regression with an explicit conjugate prior. The default
-design is `[intercept | treatment | covariates]`, with categorical dummy columns
-and their order retained by a single fitted `CovariateSchema`. Alternatively,
+Bayesian plug-in estimation by standardisation (parametric g-formula; cf.
+[Robins 1986](https://doi.org/10.1016/0270-0255(86)90088-6)): fit a Gaussian
+outcome regression with an explicit conjugate prior, then standardise under
+interventions. The default design is
+`[intercept | treatment | covariates]`, with categorical dummy columns and their
+order retained by a single fitted `CovariateSchema`. Alternatively,
 `basis(predictor_data, treatment_values)` returns a matrix in a prespecified,
 unchanging column order, including any intercept and interactions. Only the
 treatment and declared covariate columns are passed to this function; the caller
