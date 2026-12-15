@@ -111,6 +111,8 @@ include("planning/mtp_execution.jl")
 include("planning/temporal_estimation_plan.jl")
 include("planning/estimation_plan_bridge.jl")
 include("planning/transition_plan_bridge.jl")
+include("planning/path_bridge.jl")
+include("interference/partial_interference.jl")
 include("iv_frontdoor.jl")
 include("proximal/proximal_bridge.jl")
 include("lmtp/bootstrap_lmtp.jl")
@@ -226,6 +228,8 @@ export TransitionEstimationPlan, plan_transition_estimation
 export execute_estimand, run_estimation_plan
 export domain_transport_weights, transport_weighted_mean, run_transport_dr
 export run_iv_estimator, run_frontdoor_estimator, run_proximal_gformula
+export PathEstimationPlan, plan_path_estimation, execute_path_plan
+export run_partial_interference
 
 # Diagnostics, missing data, imputation, sensitivity & plotting
 export tmle_score_diagnostics, tmle_fluctuation_objective, optimise_tmle_fluctuation

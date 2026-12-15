@@ -104,6 +104,7 @@ println(stderr, "TEST_IMPORTS_DONE (group=$(_TEST_GROUP))"); flush(stderr)
         @include_test "test_sensitivity_bounds.jl"
         @include_test "test_iv_frontdoor.jl"
         @include_test "test_proximal.jl"
+        @include_test "test_path_bridge_and_interference.jl"
         @include_test "test_gcomp_inference.jl"
         @include_test "test_cluster_inference.jl"
         @include_test "test_cluster_permutation.jl"
