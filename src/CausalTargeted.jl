@@ -179,7 +179,7 @@ export discrete_recode_policy, discrete_static_policy, discrete_shift_policy
 export apply_discrete_policy, run_discrete_lmtp, run_discrete_lmtp_contrast, discrete_positivity
 export run_two_part_discrete_lmtp, run_two_part_discrete_lmtp_contrast
 export SequentialPolicy, run_sequential_lmtp, sequential_identification_certificate
-export SurvivalPolicy, run_survival_lmtp, survival_identification_certificate
+export SurvivalPolicy, CompetingRiskSurvivalPolicy, run_survival_lmtp, survival_identification_certificate
 export bootstrap_discrete_lmtp_contrast, bootstrap_two_part_discrete_lmtp_contrast
 
 # G-computation, mixed models & MMRM
@@ -222,7 +222,7 @@ export plan_sequential, sequential_spec_from_identification
 export EstimationPlan, plan_targeted_estimation, plan_session_estimation, plan_selection_estimation
 export TransitionEstimationPlan, plan_transition_estimation
 export execute_estimand, run_estimation_plan
-export domain_transport_weights, transport_weighted_mean
+export domain_transport_weights, transport_weighted_mean, run_transport_dr
 
 # Diagnostics, missing data, imputation, sensitivity & plotting
 export tmle_score_diagnostics, tmle_fluctuation_objective, optimise_tmle_fluctuation
@@ -239,6 +239,7 @@ export attach_missingness_metadata!, missingness_metadata, with_missingness
 export MISSINGNESS_META_KEY, mar_set
 export ImputationDraws, impute_posterior, pool_lmtp_grids
 export tipping_point_bias, partial_r2_calibration, sensitivity_report, sensitivity_markdown
+export marginal_sensitivity_bounds, rosenbaum_gamma_bounds, manski_bounds
 export has_makie, mtp_curve!, plot_mtp_curve
 
 # Book / README synthetic DGPs

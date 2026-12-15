@@ -1,19 +1,22 @@
-"""Sequential (multi-time) LMTP via recursive outcome regression.
+"""Sequential (multi-time) LMTP via recursive outcome regression and cross-fitted EIF.
 
-Implements a practical two-or-more time-point sequential regression estimator
-for modified treatment policies (Díaz–Williams LMTP spirit) without requiring
-application-specific column names.
+Implements a multi-time-point sequential regression + one-step EIF estimator for
+modified treatment policies (Díaz et al., 2023) across continuous (`ShiftPolicy`),
+categorical (`DiscreteTreatmentPolicy`), and mixed continuous/categorical
+treatment sequences without requiring application-specific column names.
 
-Numeric `A_t` uses a common additive [`ShiftPolicy`](@ref) and retains its
-point estimate, but interval inference is unavailable for the quantile-clamped
-continuous policy. Categorical `A_t`
-uses per-time [`DiscreteTreatmentPolicy`](@ref) values in `policies` (dummy-coded
-Q, Díaz–Williams classification ratios at every time). Mixed continuous/discrete
-treatments are rejected.
+Numeric `A_t` uses [`ShiftPolicy`](@ref) with cross-fitted Gaussian conditional
+density ratios at every time step ``t = 1, \\dots, T``. Unclamped additive
+policies with `weight_truncation = false` return regular Wald intervals and
+`inference_status = :available`; finite ratio caps report `:truncated_weights`,
+and quantile-clamped policies withhold intervals (`:unsupported_continuous_policy`).
+Categorical `A_t` uses [`DiscreteTreatmentPolicy`](@ref) values in `policies`
+(dummy-coded Q, Díaz–Williams classification ratios at every time). Per-time
+`policies` vectors may mix `ShiftPolicy` and `DiscreteTreatmentPolicy`.
 
 # References
 
-- Díaz, Williams, Hoffman & Schenck (2023), *JASA* — sequential ID / EIF for LMTP
+- Díaz, Williams, Hoffman & Schenck (2023), *JASA*, DOI `10.1080/01621459.2021.1955691` — sequential ID / EIF for LMTP
 - Díaz & van der Laan (2012), *Biometrics* — stochastic / population interventions
 - Pair ID with CausalDynamics `TemporalEffectQuery` + `unroll_temporal_dag`
 """
@@ -24,10 +27,10 @@ treatments are rejected.
 Time-ordered treatments `A_1,…,A_T`, baseline covariates `L_0`, and optional
 time-varying covariates `time_vary[t]` observed before `A_t`.
 
-Empty `policies` selects the numeric additive-shift path. A nonempty vector of
-[`DiscreteTreatmentPolicy`](@ref) (length `T`, or length 1 broadcast to every
-time) selects dummy-coded factor recodes. Mixed continuous and categorical
-`A_t` is not supported.
+Empty `policies` selects the numeric `shift` path across all times. A nonempty
+vector of [`DiscreteTreatmentPolicy`](@ref) and/or [`ShiftPolicy`](@ref)
+(length `T`, or length 1 broadcast to every time) selects per-time factor recodes,
+continuous shifts, or mixed continuous/categorical sequences.
 """
 struct SequentialPolicy <: Estimand
     treatments::Vector{Symbol}
@@ -35,7 +38,7 @@ struct SequentialPolicy <: Estimand
     baseline::Vector{Symbol}
     time_vary::Vector{Vector{Symbol}}
     shift::ShiftPolicy
-    policies::Vector{DiscreteTreatmentPolicy}
+    policies::Vector{AbstractMTPPolicy}
 end
 
 function SequentialPolicy(
@@ -44,31 +47,40 @@ function SequentialPolicy(
     baseline::Vector{Symbol};
     time_vary::Vector{Vector{Symbol}} = [Symbol[] for _ in treatments],
     shift::ShiftPolicy = shift_policy_from_settings(),
-    policies = DiscreteTreatmentPolicy[],
+    policies = AbstractMTPPolicy[],
 )
     length(time_vary) == length(treatments) || throw(ArgumentError(
         "time_vary length ($(length(time_vary))) must match treatments ($(length(treatments)))",
     ))
-    pols = _normalise_sequential_policies(policies, length(treatments); allow_empty = true)
+    pols = _normalise_sequential_mixed_policies(policies, length(treatments); allow_empty = true)
     return SequentialPolicy(treatments, outcome, baseline, time_vary, shift, pols)
 end
 
 estimand_engine(::SequentialPolicy) = :sequential_lmtp
 
 """
-    run_sequential_lmtp(data, treatments, outcome; baseline, time_vary, delta, folds, learners, rng) -> NamedTuple
+    run_sequential_lmtp(data, treatments, outcome; baseline, time_vary, delta, folds, learners, learners_trt, shift, policies, trunc, weight_truncation, rng, handle_missing) -> NamedTuple
 
-Recursive g-computation + a cross-fitted sequential one-step score for discrete
-policies. Numeric exposures share an additive MTP shift `delta` and retain the
-existing point estimate, with inference marked unsupported for quantile
-clamping. Categorical
-exposures require `policies` ([`DiscreteTreatmentPolicy`](@ref) per time, or one
-policy broadcast to all times). Discrete policy functions receive the baseline
-covariate context `W0`; the time-specific density-ratio models condition on the
-pre-treatment history `H_t`.
+Recursive g-computation + cross-fitted sequential one-step EIF estimator
+(Díaz et al., 2023) for continuous, categorical, and mixed treatment sequences.
 
-Returns `estimate`, `se`, Wald limits, and `inference_status`. Discrete policies
-also return per-time density-ratio diagnostics, positivity, and `n_changed`.
+Numeric exposures use `shift` (or per-time [`ShiftPolicy`](@ref) entries in
+`policies`) with additive increment `delta` and cross-fitted Gaussian
+conditional density ratios ``g_k(d_k^{-1}(A_k) \\mid H_k) / g_k(A_k \\mid H_k)``
+at every time step ``k = 1, \\dots, T``. Categorical exposures use
+[`DiscreteTreatmentPolicy`](@ref) entries in `policies` with 2n classification
+density ratios conditioning on pre-treatment history `H_t` (discrete policy
+functions receive baseline covariate context `W0`). Mixed sequences supply a
+length-`T` `policies` vector pairing each `A_t` with `ShiftPolicy` or
+`DiscreteTreatmentPolicy`.
+
+Returns `estimate`, `se`, `ci_lower`, `ci_upper`, `ic`, `inference_status`,
+per-time `ratios`, `q_policy`, `q_observed`, `score`, `ratio_diagnostics`,
+`positivity`, and `n_changed`. Unclamped continuous or mixed policies with
+`weight_truncation = false` and satisfied positivity report
+`inference_status = :available`; `weight_truncation = true` reports
+`:truncated_weights`, and quantile-clamped continuous policies report
+`:unsupported_continuous_policy` with `NaN` SE and intervals.
 """
 function run_sequential_lmtp(
     data::DataFrame,
@@ -76,17 +88,18 @@ function run_sequential_lmtp(
     outcome::Symbol;
     baseline::Vector{Symbol},
     time_vary::Vector{Vector{Symbol}} = [Symbol[] for _ in treatments],
-    delta::Float64 = 1.0,
+    delta::Real = 1.0,
     folds::Int = recommend_folds(nrow(data)),
     learners = recommend_learners(nrow(data)),
     learners_trt = (:logistic, :mean),
     lower_q = mtp_settings().lower_q,
     upper_q = mtp_settings().upper_q,
     shift::ShiftPolicy = additive_shift_policy(; lower_q = lower_q, upper_q = upper_q),
-    policies = DiscreteTreatmentPolicy[],
+    policies = AbstractMTPPolicy[],
     rng::AbstractRNG = StableRNG(42),
     handle_missing::Symbol = :drop,
     trunc::Real = 10.0,
+    weight_truncation::Bool = true,
 )
     validate_contrast_learners(learners; context = "run_sequential_lmtp")
     T = length(treatments)
@@ -103,18 +116,22 @@ function run_sequential_lmtp(
     )
     data_clean, ipcw_w, extra_cols = miss
     baseline = unique(vcat(baseline, extra_cols))
-    pols = _normalise_sequential_policies(policies, T; allow_empty = true)
+    pols = _normalise_sequential_mixed_policies(policies, T; allow_empty = true)
     kind = _validate_sequential_treatment_kinds(data_clean, treatments, pols)
     if kind === :discrete
+        discrete_pols = DiscreteTreatmentPolicy[p::DiscreteTreatmentPolicy for p in pols]
         return with_missingness(_run_sequential_discrete_lmtp(
-            data_clean, treatments, outcome, baseline, time_vary, pols, ipcw_w;
+            data_clean, treatments, outcome, baseline, time_vary, discrete_pols, ipcw_w;
             folds = folds, learners = learners, learners_trt = learners_trt,
             rng = rng, trunc = Float64(trunc),
         ), miss.meta)
     end
-    return with_missingness(_run_sequential_numeric_lmtp(
-        data_clean, treatments, outcome, baseline, time_vary, ipcw_w;
-        delta = delta, folds = folds, learners = learners, shift = shift, rng = rng,
+    step_policies = isempty(pols) ? AbstractMTPPolicy[shift for _ in 1:T] : pols
+    return with_missingness(_run_sequential_continuous_or_mixed_lmtp(
+        data_clean, treatments, outcome, baseline, time_vary, step_policies, ipcw_w;
+        delta = Float64(delta), folds = folds, learners = learners,
+        learners_trt = learners_trt, rng = rng, trunc = Float64(trunc),
+        weight_truncation = weight_truncation, is_mixed = (kind === :mixed),
     ), miss.meta)
 end
 
@@ -157,8 +174,9 @@ end
 """
     _normalise_sequential_policies(policies, T; allow_empty) -> Vector{DiscreteTreatmentPolicy}
 
-Accept a single policy (broadcast to every time), a length-`T` vector, or
-(when `allow_empty`) an empty vector for the numeric path.
+Accept a single [`DiscreteTreatmentPolicy`](@ref) (broadcast to every time),
+a length-`T` vector, or (when `allow_empty`) an empty vector. Preserved for
+survival LMTP callers that require homogeneous discrete policies.
 """
 function _normalise_sequential_policies(policies, T::Int; allow_empty::Bool = false)
     pols = if policies isa DiscreteTreatmentPolicy
@@ -179,6 +197,38 @@ function _normalise_sequential_policies(policies, T::Int; allow_empty::Bool = fa
     return pols
 end
 
+"""
+    _normalise_sequential_mixed_policies(policies, T; allow_empty) -> Vector{AbstractMTPPolicy}
+
+Accept a single [`DiscreteTreatmentPolicy`](@ref) or [`ShiftPolicy`](@ref)
+(broadcast to every time), a length-`T` vector mixing them, or (when
+`allow_empty`) an empty vector for the default numeric `shift` path.
+"""
+function _normalise_sequential_mixed_policies(policies, T::Int; allow_empty::Bool = false)
+    pols = if policies isa AbstractMTPPolicy
+        AbstractMTPPolicy[policies]
+    else
+        collect(AbstractMTPPolicy, policies)
+    end
+    if isempty(pols)
+        allow_empty || throw(ArgumentError("sequential path requires at least one policy"))
+        return AbstractMTPPolicy[]
+    end
+    for (t, p) in enumerate(pols)
+        (p isa DiscreteTreatmentPolicy || p isa ShiftPolicy) || throw(ArgumentError(
+            "sequential LMTP policies must be DiscreteTreatmentPolicy or ShiftPolicy; " *
+            "got $(typeof(p)) at index $t",
+        ))
+    end
+    if length(pols) == 1
+        return AbstractMTPPolicy[pols[1] for _ in 1:T]
+    end
+    length(pols) == T || throw(ArgumentError(
+        "policies length ($(length(pols))) must be 1 (broadcast to all times) or $T",
+    ))
+    return pols
+end
+
 """Classify a treatment column as `:factor`, `:continuous`, `:integer`, or `:other`."""
 function _sequential_treatment_kind(col)
     T = Base.nonmissingtype(eltype(col))
@@ -191,40 +241,74 @@ end
 """
     _validate_sequential_treatment_kinds(df, treatments, policies) -> Symbol
 
-Return `:discrete` when `policies` is nonempty, otherwise `:numeric`.
-Reject mixed continuous/categorical columns and categorical columns without policies.
+Return `:discrete` when all entries in `policies` are [`DiscreteTreatmentPolicy`](@ref),
+`:numeric` when `policies` is empty or all entries are [`ShiftPolicy`](@ref), and
+`:mixed` when per-time `policies` combine [`ShiftPolicy`](@ref) and
+[`DiscreteTreatmentPolicy`](@ref). Rejects incompatible column/policy pairings and
+categorical columns without `policies`.
 """
 function _validate_sequential_treatment_kinds(
     df::DataFrame,
     treatments::Vector{Symbol},
     policies::Vector{DiscreteTreatmentPolicy},
 )
+    return _validate_sequential_treatment_kinds(
+        df, treatments, AbstractMTPPolicy[p for p in policies],
+    )
+end
+
+function _validate_sequential_treatment_kinds(
+    df::DataFrame,
+    treatments::Vector{Symbol},
+    policies::Vector{AbstractMTPPolicy},
+)
     kinds = [_sequential_treatment_kind(df[!, trt]) for trt in treatments]
-    has_factor = any(==(:factor), kinds)
-    has_continuous = any(==(:continuous), kinds)
-    if has_factor && has_continuous
-        throw(ArgumentError(
-            "sequential LMTP does not mix continuous and categorical treatments; " *
-            "got $(collect(zip(treatments, kinds)))",
-        ))
+    if isempty(policies)
+        has_factor = any(==(:factor), kinds)
+        if has_factor
+            first_factor = treatments[findfirst(==(:factor), kinds)]
+            throw(ArgumentError(
+                "sequential LMTP treatment :$first_factor is categorical; " *
+                "pass policies as a Vector of DiscreteTreatmentPolicy/ShiftPolicy for multi-time factor or mixed recodes, " *
+                "or use run_discrete_lmtp for a single time point (T=1)",
+            ))
+        end
+        has_other = any(==(:other), kinds)
+        if has_other
+            first_other = treatments[findfirst(==(:other), kinds)]
+            throw(ArgumentError(
+                "sequential LMTP treatment :$first_other has unsupported type $(typeof(df[!, first_other]))",
+            ))
+        end
+        return :numeric
     end
-    if !isempty(policies)
-        has_continuous && throw(ArgumentError(
-            "sequential factor policies require a categorical treatment at every time; " *
-            "continuous A_t is not supported in this version " *
-            "(got $(collect(zip(treatments, kinds))))",
-        ))
-        return :discrete
+
+    length(policies) == length(treatments) || throw(ArgumentError(
+        "policies length ($(length(policies))) must match treatments ($(length(treatments)))",
+    ))
+    for (t, (trt, kind, pol)) in enumerate(zip(treatments, kinds, policies))
+        if pol isa DiscreteTreatmentPolicy
+            kind === :continuous && throw(ArgumentError(
+                "sequential LMTP cannot mix DiscreteTreatmentPolicy with continuous treatment :$trt at time $t; " *
+                "use ShiftPolicy for continuous A_t (got $(collect(zip(treatments, kinds))))",
+            ))
+            kind === :other && throw(ArgumentError(
+                "sequential LMTP treatment :$trt at time $t has unsupported type for DiscreteTreatmentPolicy",
+            ))
+        elseif pol isa ShiftPolicy
+            (kind === :continuous || kind === :integer) || throw(ArgumentError(
+                "sequential LMTP ShiftPolicy at time $t requires a numeric treatment for :$trt; " *
+                "got :$kind ($(collect(zip(treatments, kinds))))",
+            ))
+        else
+            throw(ArgumentError(
+                "unsupported sequential policy $(typeof(pol)) at time $t",
+            ))
+        end
     end
-    if has_factor
-        first_factor = treatments[findfirst(==(:factor), kinds)]
-        throw(ArgumentError(
-            "sequential LMTP treatment :$first_factor is categorical; " *
-            "pass policies as a Vector{DiscreteTreatmentPolicy} for multi-time factor recodes, " *
-            "or use run_discrete_lmtp for a single time point (T=1)",
-        ))
-    end
-    return :numeric
+    all(p -> p isa DiscreteTreatmentPolicy, policies) && return :discrete
+    all(p -> p isa ShiftPolicy, policies) && return :numeric
+    return :mixed
 end
 
 """
@@ -254,11 +338,67 @@ function _numeric_sequential_treatment(col, name::Symbol)
 end
 
 """
-    _run_sequential_numeric_lmtp(data_clean, treatments, outcome, baseline, time_vary, ipcw_w; delta, folds, learners, shift, rng) -> NamedTuple
+    _sequential_continuous_policy_values(a, delta, sp::ShiftPolicy) -> NamedTuple
 
-Backward recursive regression for numeric `A_t` under additive `apply_policy_values` shifts `delta`.
-Returns the plug-in mean `Q` under the policy path plus an `influence_status` of `:unsupported_continuous_policy`
-(no Wald SE for quantile-clamped continuous policies). IPCW row weights enter through `_summarise_sequential_influence`.
+Resolve natural/policy treatment vectors, quantile bounds, requested scalar shift,
+and whether active clamping occurs on observations. Additive scales (`z`, `raw`,
+`global_sd`, `stratum_sd`) with `lower_q <= 0.0 && upper_q >= 1.0` apply an
+unclamped shift `a .+ req` without boundary clamping at the sample extrema.
+"""
+function _sequential_continuous_policy_values(
+    a::Vector{Float64},
+    delta::Float64,
+    sp::ShiftPolicy,
+)
+    if sp.scale in ("z", "raw", "global_sd", "stratum_sd")
+        req = if sp.scale == "raw"
+            delta
+        else
+            s = std(a)
+            (!isfinite(s) || s <= 0) ? 0.0 : delta * s
+        end
+        if sp.lower_q <= 0.0 && sp.upper_q >= 1.0
+            return (
+                a_nat = copy(a),
+                a_pol = a .+ req,
+                L = -Inf,
+                U = Inf,
+                req = req,
+                clamped = false,
+            )
+        end
+        L, U = exposure_bounds(a, sp.lower_q, sp.upper_q)
+        a_nat = apply_policy_values(a, 0.0, sp)
+        a_pol = apply_policy_values(a, delta, sp)
+        clamped = any(eachindex(a)) do i
+            !isapprox(a_nat[i], a[i]; atol = 1e-12) ||
+                !isapprox(a_pol[i], a[i] + req; atol = 1e-12)
+        end
+        return (
+            a_nat = a_nat,
+            a_pol = a_pol,
+            L = L,
+            U = U,
+            req = req,
+            clamped = clamped,
+        )
+    end
+    L, U = exposure_bounds(a, sp.lower_q, sp.upper_q)
+    return (
+        a_nat = apply_policy_values(a, 0.0, sp),
+        a_pol = apply_policy_values(a, delta, sp),
+        L = L,
+        U = U,
+        req = NaN,
+        clamped = true,
+    )
+end
+
+"""
+    _run_sequential_numeric_lmtp(data_clean, treatments, outcome, baseline, time_vary, ipcw_w; delta, folds, learners, shift, rng, trunc, weight_truncation) -> NamedTuple
+
+Backward wrapper delegating numeric sequential LMTP to
+[`_run_sequential_continuous_or_mixed_lmtp`](@ref).
 """
 function _run_sequential_numeric_lmtp(
     data_clean::DataFrame,
@@ -272,68 +412,281 @@ function _run_sequential_numeric_lmtp(
     learners,
     shift::ShiftPolicy,
     rng::AbstractRNG,
+    learners_trt = (:logistic, :mean),
+    trunc::Float64 = 10.0,
+    weight_truncation::Bool = true,
 )
     T = length(treatments)
-    n = nrow(data_clean)
-    y = Float64.(data_clean[!, outcome])
+    step_policies = AbstractMTPPolicy[shift for _ in 1:T]
+    return _run_sequential_continuous_or_mixed_lmtp(
+        data_clean, treatments, outcome, baseline, time_vary, step_policies, ipcw_w;
+        delta = delta, folds = folds, learners = learners,
+        learners_trt = learners_trt, rng = rng, trunc = trunc,
+        weight_truncation = weight_truncation, is_mixed = false,
+    )
+end
 
-    a_nat = Vector{Vector{Float64}}(undef, T)
-    a_pol = Vector{Vector{Float64}}(undef, T)
+"""
+    _run_sequential_continuous_or_mixed_lmtp(...) -> NamedTuple
+
+Fold-outer sequential regression + cross-fitted sequential EIF (Díaz et al., 2023)
+for continuous (`ShiftPolicy`) and mixed continuous/categorical (`ShiftPolicy` +
+`DiscreteTreatmentPolicy`) treatment sequences.
+
+At every time `t = 1, …, T`, continuous steps compute cross-fitted Gaussian
+conditional density ratios ``g_t(d_t^{-1}(A_t) \\mid H_t) / g_t(A_t \\mid H_t)`` via
+[`fit_exposure_density`](@ref), and discrete steps compute 2n classification
+density ratios via [`_fit_discrete_density_ratio`](@ref).
+"""
+function _run_sequential_continuous_or_mixed_lmtp(
+    data_clean::DataFrame,
+    treatments::Vector{Symbol},
+    outcome::Symbol,
+    baseline::Vector{Symbol},
+    time_vary::Vector{Vector{Symbol}},
+    step_policies::Vector{AbstractMTPPolicy},
+    ipcw_w;
+    delta::Float64,
+    folds::Int,
+    learners,
+    learners_trt,
+    rng::AbstractRNG,
+    trunc::Float64,
+    weight_truncation::Bool,
+    is_mixed::Bool,
+)
+    T = length(treatments)
+    weight_truncation && (trunc >= 1 || throw(ArgumentError("sequential truncation must be ≥ 1")))
+    analysis = copy(data_clean)
+    n = nrow(analysis)
+    y = Float64.(analysis[!, outcome])
+
+    is_discrete = Bool[p isa DiscreteTreatmentPolicy for p in step_policies]
+    baseline_schema = fit_covariate_schema(analysis, baseline)
+    W0 = isempty(baseline) ? zeros(n, 0) :
+        Matrix{Float64}(_covariate_matrix(baseline_schema, analysis))
+
+    a_nat = Vector{Vector}(undef, T)
+    a_pol = Vector{Vector}(undef, T)
+    a_obs_numeric = Vector{Vector{Float64}}(undef, T)
+    has_clamping = falses(T)
+    req_shifts = fill(NaN, T)
+    bounds = fill((-Inf, Inf), T)
+    treatment_levels = Vector{Vector{Any}}(undef, T)
+
     for t in 1:T
-        a = _numeric_sequential_treatment(data_clean[!, treatments[t]], treatments[t])
-        a_nat[t] = apply_policy_values(a, 0.0, shift)
-        a_pol[t] = apply_policy_values(a, delta, shift)
+        trt = treatments[t]
+        if is_discrete[t]
+            pol = step_policies[t]::DiscreteTreatmentPolicy
+            analysis[!, trt] = _factorise_treatment(analysis[!, trt])
+            a_nat[t] = collect(analysis[!, trt])
+            a_pol[t] = _factorise_treatment(apply_discrete_policy(a_nat[t], W0, pol))
+            treatment_levels[t] = _canonical_treatment_levels(a_nat[t], pol)
+        else
+            sp = step_policies[t]::ShiftPolicy
+            a = _numeric_sequential_treatment(analysis[!, trt], trt)
+            analysis[!, trt] = a
+            a_obs_numeric[t] = a
+            resolved = _sequential_continuous_policy_values(a, delta, sp)
+            a_nat[t] = resolved.a_nat
+            a_pol[t] = resolved.a_pol
+            bounds[t] = (resolved.L, resolved.U)
+            req_shifts[t] = resolved.req
+            has_clamping[t] = resolved.clamped
+        end
     end
 
-    Q = copy(y)
+    schema_df = _pad_sequential_factor_levels(analysis, treatments, a_pol, is_discrete)
     fold_sets = crossfit_indices(n, folds, rng)
-    ic = zeros(n)
-    baseline_schema = fit_covariate_schema(data_clean, baseline)
 
-    for t in T:-1:1
-        hist = unique(vcat(baseline, reduce(vcat, time_vary[1:t]; init = Symbol[]), treatments[1:t]))
-        history_schema = fit_covariate_schema(data_clean, hist)
-        Q_next = copy(Q)
-        Q = zeros(n)
-        for (fi, test_idx) in enumerate(fold_sets)
-            train_idx = _complement_indices(n, test_idx)
-            train = data_clean[train_idx, :]
+    histories = [
+        unique(vcat(
+            baseline,
+            reduce(vcat, time_vary[1:t]; init = Symbol[]),
+            treatments[1:t],
+        )) for t in 1:T
+    ]
+    history_schemas = [fit_covariate_schema(schema_df, histories[t]) for t in 1:T]
+    policy_history = [
+        unique(vcat(
+            baseline,
+            reduce(vcat, time_vary[1:t]; init = Symbol[]),
+            treatments[1:(t - 1)],
+        )) for t in 1:T
+    ]
+
+    policy_design = Vector{Matrix{Float64}}(undef, T)
+    exposure_models = Vector{Union{Nothing, ExposureDensity}}(undef, T)
+    learners_exp = any(l -> l === :logistic || l === :multinomial, learners_trt) ?
+        learners : learners_trt
+
+    for t in 1:T
+        if is_discrete[t]
+            ph_schema = fit_covariate_schema(schema_df, policy_history[t])
+            policy_design[t] = isempty(policy_history[t]) ? zeros(n, 0) :
+                Matrix{Float64}(_covariate_matrix(ph_schema, analysis))
+            exposure_models[t] = nothing
+        else
+            exposure_models[t] = fit_exposure_density(
+                analysis, treatments[t], policy_history[t], folds, rng;
+                learners = learners_exp, fold_sets = fold_sets,
+            )
+        end
+    end
+
+    Q_policy = [zeros(n) for _ in 1:T]
+    Q_observed = [zeros(n) for _ in 1:T]
+    ratios = [ones(n) for _ in 1:T]
+
+    for (fold_i, test_idx) in enumerate(fold_sets)
+        train_idx = _complement_indices(n, test_idx)
+        train = analysis[train_idx, :]
+        block = analysis[test_idx, :]
+        qnext_train = copy(y[train_idx])
+        for t in T:-1:1
+            hist = histories[t]
             sl = _fit_sl_outcome(
-                train, hist, Q_next[train_idx];
-                treatment = treatments[t], learners = learners, rng = rng,
-                schema = history_schema,
+                train, hist, qnext_train;
+                treatment = nothing, learners = learners, rng = rng,
+                schema = history_schemas[t],
             )
-            block = data_clean[test_idx, :]
-            Q[test_idx] .= _predict_sl(
-                sl, block, hist;
-                treatment = treatments[t], treatment_values = a_pol[t][test_idx],
-            )
-            if t == 1
-                a = _numeric_sequential_treatment(data_clean[!, treatments[1]], treatments[1])
-                L, U = exposure_bounds(a, shift.lower_q, shift.upper_q)
-                sl_a = fit_super_learner(
-                    design_matrix(baseline_schema, train), a[train_idx];
-                    learners = learners, rng = rng,
+            Q_observed[t][test_idx] .= _predict_sl(sl, block, hist; treatment = nothing)
+            cf = _counterfactual_frame(block, treatments[t], a_pol[t][test_idx])
+            Q_policy[t][test_idx] .= _predict_sl(sl, cf, hist; treatment = nothing)
+
+            if t > 1
+                cf_train = _counterfactual_frame(train, treatments[t], a_pol[t][train_idx])
+                qnext_train = _predict_sl(sl, cf_train, hist; treatment = nothing)
+            end
+
+            if is_discrete[t]
+                pol = step_policies[t]::DiscreteTreatmentPolicy
+                clf = _fit_discrete_density_ratio(
+                    a_nat[t][train_idx], a_pol[t][train_idx],
+                    policy_design[t][train_idx, :], treatment_levels[t];
+                    learners = learners_trt, rng = rng,
                 )
-                μ_tr = predict_super_learner(sl_a, design_matrix(baseline_schema, train))
-                μ_te = predict_super_learner(sl_a, design_matrix(baseline_schema, block))
-                σ_a = robust_residual_sd(a[train_idx] .- μ_tr)
-                req = mean(a_pol[1][test_idx] .- a_nat[1][test_idx])
-                H = _mtp_clever_covariate_clamp_aware(a[test_idx], μ_te, σ_a, req, L, U)
-                H = truncate_weights(H; trunc = 10.0)
-                Q_obs = _predict_sl(sl, block, hist; treatment = treatments[1])
-                ic[test_idx] .= Q[test_idx] .+ H .* (Q_next[test_idx] .- Q_obs)
+                ratios[t][test_idx] .= _ratio_from_discrete_classifier(
+                    clf, a_nat[t][test_idx],
+                    policy_design[t][test_idx, :], treatment_levels[t];
+                    trunc = trunc, mtp = pol.mtp,
+                    a_policy = a_pol[t][test_idx],
+                    support_mask = _discrete_policy_support(
+                        a_nat[t][test_idx], W0[test_idx, :], pol;
+                        natural_levels = treatment_levels[t],
+                    ),
+                    weight_truncation = weight_truncation,
+                )
+            else
+                exp_mod = exposure_models[t]::ExposureDensity
+                sl_a = exp_mod.fold_models[fold_i]
+                μ_tr = Vector{Float64}(predict_super_learner(sl_a, exp_mod.W[train_idx, :]))
+                μ_te = Vector{Float64}(predict_super_learner(sl_a, exp_mod.W[test_idx, :]))
+                σ_fold = robust_residual_sd(a_obs_numeric[t][train_idx] .- μ_tr)
+                if has_clamping[t]
+                    L_t, U_t = bounds[t]
+                    req_t = isfinite(req_shifts[t]) ? req_shifts[t] :
+                        mean(a_pol[t][test_idx] .- a_nat[t][test_idx])
+                    ratios[t][test_idx] .= _mtp_clever_covariate_clamp_aware(
+                        a_obs_numeric[t][test_idx], μ_te, σ_fold, req_t, L_t, U_t,
+                    )
+                elseif weight_truncation
+                    ratios[t][test_idx] .= _mtp_clever_covariate_gaussian(
+                        a_obs_numeric[t][test_idx], a_pol[t][test_idx], μ_te, σ_fold,
+                    )
+                else
+                    ratios[t][test_idx] .= _mtp_clever_covariate_gaussian_uncapped(
+                        a_obs_numeric[t][test_idx], a_pol[t][test_idx], μ_te, σ_fold,
+                    )
+                end
             end
         end
     end
 
-    point = _summarise_sequential_influence(Q, ic, ipcw_w, n, T, delta)
-    return merge(point, (
-        se = NaN,
-        ci_lower = NaN,
-        ci_upper = NaN,
-        inference_status = :unsupported_continuous_policy,
-    ))
+    if weight_truncation
+        for t in 1:T
+            is_discrete[t] && continue
+            ratios[t] = prepare_clever_covariate(
+                ratios[t]; trunc = trunc, stabilize = !has_clamping[t],
+            )
+        end
+    end
+
+    score, ratio_diagnostics = _assemble_sequential_eif_score(
+        Q_policy, Q_observed, ratios, y, policy_history,
+    )
+
+    discrete_idx = findall(is_discrete)
+    pos = isempty(discrete_idx) ? (
+        ok = true,
+        empty_support = String[],
+        n_observed_levels = Int[],
+        n_policy_levels = Int[],
+        times = NamedTuple[],
+    ) : _sequential_discrete_positivity(a_nat[discrete_idx], a_pol[discrete_idx])
+    pos_ok = pos.ok && !any(t -> all(iszero, ratios[t]), 1:T)
+
+    n_changed = sum(1:T) do t
+        if is_discrete[t]
+            count(string.(a_nat[t]) .!= string.(a_pol[t]))
+        else
+            count(i -> !isapprox(a_obs_numeric[t][i], a_pol[t][i]; atol = 1e-12), 1:n)
+        end
+    end
+
+    if _uses_ipcw_weights(ipcw_w)
+        w_summary = weighted_influence_summary(score, ipcw_w)
+        estimate = w_summary.estimate
+        ic_raw = w_summary.ic
+        se_raw = w_summary.se
+    else
+        estimate = mean(score)
+        ic_raw = score .- estimate
+        se_raw = n > 1 ? std(ic_raw; corrected = true) / sqrt(n) : NaN
+    end
+
+    any_clamped = any(has_clamping)
+    inference_status = if !pos_ok
+        :positivity_violation
+    elseif any_clamped
+        :unsupported_continuous_policy
+    elseif weight_truncation
+        :truncated_weights
+    else
+        :available
+    end
+
+    if inference_status === :available
+        se = se_raw
+        ci_lower, ci_upper = wald_ci(estimate, se)
+        ic = ic_raw
+    else
+        se = NaN
+        ci_lower = NaN
+        ci_upper = NaN
+        ic = fill(NaN, n)
+    end
+
+    return (
+        estimate = estimate,
+        se = se,
+        ci_lower = ci_lower,
+        ci_upper = ci_upper,
+        ic = ic,
+        influence = ic,
+        inference_status = inference_status,
+        n = n,
+        times = T,
+        delta = delta,
+        density_ratio = is_mixed ? :mixed : :gaussian,
+        q_policy = Q_policy,
+        q_observed = Q_observed,
+        ratios = ratios,
+        score = score,
+        ratio_diagnostics = ratio_diagnostics,
+        positivity = pos,
+        n_changed = n_changed,
+    )
 end
 
 """
@@ -446,24 +799,9 @@ function _run_sequential_discrete_lmtp(
         end
     end
 
-    score = copy(Q_policy[1])
-    cumulative_ratio = ones(n)
-    ratio_diagnostics = NamedTuple[]
-    for t in 1:T
-        cumulative_ratio .*= ratios[t]
-        Q_next = t == T ? y : Q_policy[t + 1]
-        score .+= cumulative_ratio .* (Q_next .- Q_observed[t])
-        r = ratios[t]
-        push!(ratio_diagnostics, (
-            time = t,
-            history = copy(policy_history[t]),
-            mean = mean(r),
-            minimum = minimum(r),
-            maximum = maximum(r),
-            effective_sample_size = sum(r)^2 / sum(abs2, r),
-            cumulative_maximum = maximum(cumulative_ratio),
-        ))
-    end
+    score, ratio_diagnostics = _assemble_sequential_eif_score(
+        Q_policy, Q_observed, ratios, y, policy_history,
+    )
 
     pos = _sequential_discrete_positivity(a_nat, a_pol)
     n_changed = sum(t -> count(string.(a_nat[t]) .!= string.(a_pol[t])), 1:T)
@@ -489,19 +827,61 @@ function _run_sequential_discrete_lmtp(
 end
 
 """
-    _pad_sequential_factor_levels(df, treatments, a_pol) -> DataFrame
+    _assemble_sequential_eif_score(Q_policy, Q_observed, ratios, y, policy_history) -> (score, ratio_diagnostics)
 
-Append one synthetic row per distinct counterfactual level in `a_pol[t]` for each `treatments[t]`, so fitted outcome
-schemas include all policy-assigned factor levels.
+Compute the cross-fitted sequential one-step score
+``m_{1,i} + \\sum_{t=1}^T r_{i,t} (m_{t+1,i} - \\hat{m}_t(A_{i,t}, H_{i,t}))``
+with ``m_{T+1,i} = Y_i`` and ``r_{i,t} = \\prod_{k=1}^t \\text{ratios}[k][i]``,
+together with per-time density-ratio summary diagnostics.
+"""
+function _assemble_sequential_eif_score(
+    Q_policy::Vector{Vector{Float64}},
+    Q_observed::Vector{Vector{Float64}},
+    ratios::Vector{Vector{Float64}},
+    y::Vector{Float64},
+    policy_history::Vector{Vector{Symbol}},
+)
+    T = length(ratios)
+    n = length(y)
+    score = copy(Q_policy[1])
+    cumulative_ratio = ones(n)
+    ratio_diagnostics = NamedTuple[]
+    for t in 1:T
+        cumulative_ratio .*= ratios[t]
+        Q_next = t == T ? y : Q_policy[t + 1]
+        score .+= cumulative_ratio .* (Q_next .- Q_observed[t])
+        r = ratios[t]
+        denom = sum(abs2, r)
+        ess = denom > 0 ? sum(r)^2 / denom : 0.0
+        push!(ratio_diagnostics, (
+            time = t,
+            history = copy(policy_history[t]),
+            mean = mean(r),
+            minimum = minimum(r),
+            maximum = maximum(r),
+            effective_sample_size = ess,
+            cumulative_maximum = maximum(cumulative_ratio),
+        ))
+    end
+    return score, ratio_diagnostics
+end
+
+"""
+    _pad_sequential_factor_levels(df, treatments, a_pol, is_discrete) -> DataFrame
+
+Append one synthetic row per distinct counterfactual level in `a_pol[t]` for each
+discrete `treatments[t]`, so fitted outcome schemas include all policy-assigned factor levels.
 """
 function _pad_sequential_factor_levels(
     df::DataFrame,
     treatments::Vector{Symbol},
     a_pol,
+    is_discrete::AbstractVector{Bool} = trues(length(treatments)),
 )
     extras = DataFrame[]
     template = df[1:1, :]
     for (t, trt) in enumerate(treatments)
+        is_discrete[t] || continue
         for lev in unique(a_pol[t])
             row = copy(template)
             row[1, trt] = lev
