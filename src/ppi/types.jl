@@ -26,6 +26,56 @@ struct VisitMeanChange <: _PPITarget
 end
 
 """
+    VisitPairTransition(from, to)
+    VisitPairTransition(pairs)
+
+Estimate joint binary transition probabilities
+``\\theta = \\Pr(Y_{is} = 0, Y_{it} = 1) = \\mathbb{E}[(1 - Y_{is}) Y_{it}]``
+for one or more ordered visit pairs ``(s, t)`` with ``1 \\le s < t``.
+Each pair uses the visit set ``\\{s, t\\}`` with product observation weight
+``(R_{is}/p_{is})(R_{it}/p_{it})`` and prediction proxy
+``(1 - \\widehat{Y}_{is}) \\widehat{Y}_{it}``. See
+[Li, Chen & Wu (2026), §§3–4](https://arxiv.org/html/2612.15781v1).
+"""
+struct VisitPairTransition <: _PPITarget
+    pairs::Vector{Tuple{Int,Int}}
+    function VisitPairTransition(pairs::Vector{Tuple{Int,Int}})
+        isempty(pairs) && throw(ArgumentError("supply at least one (from, to) visit pair"))
+        allunique(pairs) || throw(ArgumentError("visit pairs must be unique"))
+        for (s, t) in pairs
+            1 <= s < t || throw(ArgumentError("each transition pair requires 1 <= from < to; got ($s, $t)"))
+        end
+        new(copy(pairs))
+    end
+end
+VisitPairTransition(pairs::AbstractVector{<:Tuple{Integer,Integer}}) =
+    VisitPairTransition(Tuple{Int,Int}[(Int(s), Int(t)) for (s, t) in pairs])
+VisitPairTransition(from::Integer, to::Integer) =
+    VisitPairTransition([(Int(from), Int(to))])
+
+"""
+    ConditionalAcquisition(from, to)
+
+Estimate the conditional acquisition probability
+``\\psi = \\Pr(Y_{it} = 1 \\mid Y_{is} = 0) = \\mathbb{E}[(1 - Y_{is}) Y_{it}] / \\mathbb{E}[1 - Y_{is}]``
+for an ordered visit pair ``1 \\le s < t``. Solved via the stacked
+two-component estimating equation for numerator ``\\mathbb{E}[(1 - Y_{is}) Y_{it}]``
+on visit set ``\\{s, t\\}`` and denominator ``\\mathbb{E}[1 - Y_{is}]`` on
+visit set ``\\{s\\}``, with delta-method influence function
+``\\phi_{\\psi, i} = (\\phi_{\\text{num}, i} - \\psi\\,\\phi_{\\text{den}, i}) / \\theta_{\\text{den}}``.
+See [Li, Chen & Wu (2026), §§3–4](https://arxiv.org/html/2612.15781v1).
+"""
+struct ConditionalAcquisition <: _PPITarget
+    from::Int
+    to::Int
+    function ConditionalAcquisition(from::Integer, to::Integer)
+        s, t = Int(from), Int(to)
+        1 <= s < t || throw(ArgumentError("conditional acquisition requires 1 <= from < to; got ($s, $t)"))
+        new(s, t)
+    end
+end
+
+"""
     LongitudinalLinearModel(designs)
 
 Working-independence linear estimating equation with one vector of numeric
@@ -144,6 +194,12 @@ function LongitudinalPPISpec(; outcomes, observation::_PPIObservation, predictio
     if target isa VisitMeanChange
         1 <= target.from <= T && 1 <= target.to <= T && target.from != target.to ||
             throw(ArgumentError("change requires two distinct visit indices"))
+    elseif target isa VisitPairTransition
+        all(pair -> 1 <= pair[1] < pair[2] <= T, target.pairs) ||
+            throw(ArgumentError("transition pair indices must satisfy 1 <= from < to <= $T"))
+    elseif target isa ConditionalAcquisition
+        1 <= target.from < target.to <= T ||
+            throw(ArgumentError("conditional acquisition requires 1 <= from < to <= $T"))
     elseif target isa LongitudinalLinearModel
         length(target.designs) == T && allequal(length.(target.designs)) ||
             throw(ArgumentError("provide one equally sized design per visit"))
@@ -165,6 +221,8 @@ function LongitudinalPPISpec(; outcomes, observation::_PPIObservation, predictio
 end
 
 _ppi_terms(::PairwiseSlope, T) = [[a,b] for a in 1:T for b in (a+1):T]
+_ppi_terms(target::VisitPairTransition, T) = [[s, t] for (s, t) in target.pairs]
+_ppi_terms(target::ConditionalAcquisition, T) = [[target.from, target.to], [target.from]]
 _ppi_terms(::_PPITarget, T) = [[j] for j in 1:T]
 
 function _ppi_sets(target, T, sets)
@@ -172,18 +230,31 @@ function _ppi_sets(target, T, sets)
     sets === :auto && return terms
     sets === :trajectory && return [collect(1:T)]
     if sets isa Symbol
-        if sets === (target isa PairwiseSlope ? :pairwise : :singleton)
+        if (target isa PairwiseSlope || target isa VisitPairTransition) && sets === :pairwise
+            return terms
+        elseif !(target isa PairwiseSlope || target isa VisitPairTransition || target isa ConditionalAcquisition) && sets === :singleton
             return terms
         end
         throw(ArgumentError("incompatible visit sets for target"))
     end
     groups = [collect(Int, g) for g in sets]
+    allunique(groups) || throw(ArgumentError("visit sets must be unique"))
     for group in groups
         issorted(group) && allunique(group) && all(j -> 1 <= j <= T, group) &&
             any(term -> issubset(term, group), terms) ||
             throw(ArgumentError("each visit set must be ordered and cover a target term"))
     end
-    all(term -> count(g -> issubset(term, g), groups) == 1, terms) ||
-        throw(ArgumentError("each target term needs exactly one covering visit set"))
+    if target isa ConditionalAcquisition
+        for term in terms
+            covering = findall(g -> issubset(term, g), groups)
+            !isempty(covering) || throw(ArgumentError("each target term needs a covering visit set"))
+            minlen = minimum(length(groups[k]) for k in covering)
+            count(k -> length(groups[k]) == minlen, covering) == 1 ||
+                throw(ArgumentError("each target term needs a unique minimal covering visit set"))
+        end
+    else
+        all(term -> count(g -> issubset(term, g), groups) == 1, terms) ||
+            throw(ArgumentError("each target term needs exactly one covering visit set"))
+    end
     return groups
 end

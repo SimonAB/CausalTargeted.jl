@@ -85,3 +85,52 @@ Global log importance ratios on $(\beta, \log\sigma_b^2)$ pass through the
 same operational gates ($\hat k < 0.7$, $\mathrm{ESS} \ge 400$,
 $\mathrm{MCSE}/\mathrm{SD} \le 5\%$); failed gates withhold intervals and
 covariance without falling back to raw VI.
+
+## 5. Calibration and nonlinear-limit evidence
+
+Reproducible Monte Carlo calibration via
+[`scripts/stress_harness/run_bayesian_calibration_suite.jl`](../../../scripts/stress_harness/run_bayesian_calibration_suite.jl)
+(`n_reps = 20`, `n_draws = 4000`, `seed = 20261215`, cluster sizes $N_k \in \{5, 6, 7\}$,
+$\sigma_b = 0.6$, `discrete_static_policy(1.0)` fixed-cohort marginal contrast under
+`ClusterLogisticPrior(mean = zeros(3), covariance = 4I, cluster_shape = 2.5, cluster_scale = 0.5)`):
+
+```bash
+julia --project=. --threads=auto scripts/stress_harness/run_bayesian_calibration_suite.jl
+```
+
+| Scenario | Method | Bias | RMSE | 95% Cov (n_CI / 20) | Mean width | PSIS pass | $\hat k < 0.7$ (mean / max $\hat k$) | Mean finite ESS |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| L1: Moderate clusters ($K=30$, linear) | `JJ-VI (:none)` | $+0.0038$ | $0.0301$ | $100.0\%$ ($20/20$) | $0.1282$ | — | — | — |
+| L1: Moderate clusters ($K=30$, linear) | `PSIS (:psis)` | $+0.0061$ | $0.0312$ | $100.0\%$ ($19/20$) | $0.1330$ | $95.0\%$ | $100.0\%$ ($0.520$ / $0.691$) | $1254.4$ ($20/20$) |
+| L2: Larger clusters ($K=80$, linear) | `JJ-VI (:none)` | $-0.0002$ | $0.0244$ | $90.0\%$ ($20/20$) | $0.0853$ | — | — | — |
+| L2: Larger clusters ($K=80$, linear) | `PSIS (:psis)` | $+0.0026$ | $0.0252$ | $83.3\%$ ($6/20$) | $0.0904$ | $30.0\%$ | $60.0\%$ ($0.669$ / $0.924$) | $431.8$ ($12/20$) |
+| L3: Misspecified nonlinear ($K=60$, $W^2 + AW$ omitted) | `JJ-VI (:none)` | $+0.0379$ | $0.0462$ | $80.0\%$ ($20/20$) | $0.1076$ | — | — | — |
+| L3: Misspecified nonlinear ($K=60$, $W^2 + AW$ omitted) | `PSIS (:psis)` | $+0.0389$ | $0.0480$ | $82.4\%$ ($17/20$) | $0.1104$ | $85.0\%$ | $90.0\%$ ($0.524$ / $0.776$) | $814.1$ ($18/20$) |
+
+Observed gate failures in `:psis` at `n_draws = 4000`: L1 had `1` `:mcse_exceeded`;
+L2 had `8` `:nonfinite_psis_weights` (from $\hat k \ge 0.7$ in `PSIS.jl`), `6`
+`:ess_below_minimum`, and `2` `:mcse_exceeded`; L3 had `2`
+`:nonfinite_psis_weights` and `1` `:ess_below_minimum`.
+
+### Failure-regime guidance
+
+- **PSIS proposal ESS degrades as $K$ grows:** Because `correction = :psis`
+  reweights a global Student-$t$ proposal constructed from the mean-field VI
+  factorisation $q(\beta, b)\,q(\sigma_b^{-2})$, increasing cluster count from
+  $K = 30$ to $K = 80$ tightens posterior scales faster than the VI
+  $\sigma_b^2$ mismatch shrinks, lowering mean finite ESS from $1254.4$ to
+  $431.8$ and cutting gate pass rates from $95.0\%$ to $30.0\%$. Increase
+  `n_draws` when approaching $K \gtrsim 80$, and treat repeated gate failures
+  as a trigger for full MCMC rather than ignoring withheld intervals.
+- **PSIS $\hat k$ does not diagnose outcome misspecification:** In L3 (omitted
+  $W^2$ and $A \cdot W$ terms), `:psis` passed operational gates in $85.0\%$ of
+  replicates ($\hat k < 0.7$ in $90.0\%$, mean $\hat k = 0.524$) while
+  retaining $+0.0389$ bias and $82.4\%$ coverage. PSIS audits fidelity to the
+  *working parametric posterior*, not functional-form adequacy; nonlinear
+  covariate and treatment-interaction structure must be supplied explicitly via
+  `basis` or engineered columns.
+- **JJ-VI (`:none`) interval tightness:** Under linear well-specified DGPs,
+  JJ-VI achieved near-nominal empirical coverage ($100.0\%$ at $K=30$, $90.0\%$
+  at $K=80$) with slightly narrower intervals than `:psis` ($0.1282$ vs $0.1330$
+  at $K=30$; $0.0853$ vs $0.0904$ at $K=80$), reflecting modest variational
+  variance underestimation as sample size increases.

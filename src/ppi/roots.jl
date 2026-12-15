@@ -11,20 +11,32 @@ struct _PPITerm
     interval::Float64
 end
 
+function _ppi_term_group(sets, visits)
+    covering = findall(g -> issubset(visits, g), sets)
+    minlen = minimum(length(sets[k]) for k in covering)
+    return only(filter(k -> length(sets[k]) == minlen, covering))
+end
+
 function _ppi_design(df, spec)
     T = length(spec.times)
     target = spec.target
     common = target isa PairwiseSlope ?
         _ppi_columns(df, target.covariates; intercept = true) : zeros(0, 0)
+    d_means = target isa VisitPairTransition ? length(target.pairs) :
+              target isa ConditionalAcquisition ? 2 : T
     terms = _PPITerm[]
-    for visits in _ppi_terms(target, T)
-        j = only(findall(g -> issubset(visits, g), spec.visit_sets))
+    for (l, visits) in enumerate(_ppi_terms(target, T))
+        j = _ppi_term_group(spec.visit_sets, visits)
         group = spec.visit_sets[j]
         a, b = first(visits), last(visits)
         X = if target isa PairwiseSlope
             common
         elseif target isa LongitudinalLinearModel
             _ppi_columns(df, target.designs[a]; intercept = true)
+        elseif target isa VisitPairTransition || target isa ConditionalAcquisition
+            basis = zeros(nrow(df), d_means)
+            basis[:, l] .= 1
+            basis
         else
             basis = zeros(nrow(df), T)
             basis[:, a] .= 1
@@ -37,7 +49,7 @@ function _ppi_design(df, spec)
 end
 
 function _ppi_responses(panel, rule, W)
-    (; Y, pred, sets, terms) = panel
+    (; Y, pred, sets, terms, target) = panel
     z = zeros(size(Y, 1), length(terms))
     for (l, term) in pairs(terms)
         j = term.group
@@ -49,7 +61,13 @@ function _ppi_responses(panel, rule, W)
             # Never read a missing outcome, even as part of a zero product.
             iszero(W[i,j]) && continue
             y = left[i,g[a]]
-            z[i,l] = a == b ? y : (right[i,g[b]] - y) / term.interval
+            if target isa VisitPairTransition
+                z[i,l] = (1.0 - y) * right[i,g[b]]
+            elseif target isa ConditionalAcquisition
+                z[i,l] = l == 1 ? (1.0 - y) * right[i,g[b]] : (1.0 - y)
+            else
+                z[i,l] = a == b ? y : (right[i,g[b]] - y) / term.interval
+            end
         end
     end
     return z
@@ -135,6 +153,12 @@ end
 function _ppi_root(panel, rule, ref, correction)
     (; R, P, sets, terms, nuisance, case_weights, bandwidth) = panel
     W, factors = _ppi_weights(R, P, sets, rule, ref, case_weights)
+    if panel.target isa VisitPairTransition || panel.target isa ConditionalAcquisition
+        for term in terms
+            any(!iszero, view(W, :, term.group)) ||
+                throw(ArgumentError("empty support for visit set $(sets[term.group]) under $ref"))
+        end
+    end
     z = _ppi_responses(panel, rule, W)
     estimate, H, eq = _ppi_solve(terms, W, z, bandwidth)
     n, d = size(R, 1), length(estimate)

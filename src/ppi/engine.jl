@@ -26,7 +26,7 @@ function _ppi_roots(df, spec, method, correction; case_weights = ones(nrow(df)))
     isempty(rules) || !isempty(spec.predictions) ||
         throw(ArgumentError("augmentation requires prediction columns"))
     pred = isempty(rules) ? zeros(n,0) : _ppi_columns(df, spec.predictions)
-    panel = (; Y, R, P, pred, sets, nuisance, terms, bandwidth, case_weights)
+    panel = (; Y, R, P, pred, sets, nuisance, terms, target = spec.target, bandwidth, case_weights)
     observed = [trues(length(g)) for g in sets]
     base, support = _ppi_root(panel, observed, :observed, correction)
     refs = _PPIRef[]

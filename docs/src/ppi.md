@@ -197,6 +197,40 @@ measurements at years zero and three can contribute that pair despite a gap
 in year one. Requiring the whole trajectory loses this contribution to WOV.
 See [Li et al., §5.2 and Supplementary §S5.3](https://arxiv.org/html/2612.15781v1#S5).
 
+### Binary transition and acquisition probabilities
+
+Two dedicated targets apply the visit-additive estimating equations of
+[Li, Chen & Wu (2026), §§3–4](https://arxiv.org/html/2612.15781v1) to
+descriptive binary state transitions between ordered visits ``1 \le s < t``:
+
+- [`VisitPairTransition`](@ref) estimates the joint transition probability
+  ``\theta = \Pr(Y_{is}=0, Y_{it}=1) = \mathbb{E}[(1 - Y_{is}) Y_{it}]``
+  for one or more pairs ``(s, t)`` on the pair visit set ``\{s, t\}`` with
+  product weight ``w_i = (R_{is}/p_{is})(R_{it}/p_{it})`` and prediction proxy
+  ``(1 - \widehat{Y}_{is}) \widehat{Y}_{it}``.
+- [`ConditionalAcquisition`](@ref) estimates the conditional acquisition
+  probability ``\psi = \Pr(Y_{it}=1 \mid Y_{is}=0) = \mathbb{E}[(1 - Y_{is}) Y_{it}] / \mathbb{E}[1 - Y_{is}]``
+  via a stacked two-component estimating equation for the numerator
+  ``\theta_{\mathrm{num}}`` (visit set ``\{s, t\}``) and denominator
+  ``\theta_{\mathrm{den}}`` (visit set ``\{s\}``), followed by the
+  delta-method influence function
+  ``\phi_{\psi, i} = (\phi_{\mathrm{num}, i} - \psi\,\phi_{\mathrm{den}, i}) / \theta_{\mathrm{den}}``.
+
+```@example ppi
+joint = LongitudinalPPISpec(;
+    s.outcomes, s.predictions, s.times, structurally_observed = [1],
+    observation = KnownObservation(s.probabilities),
+    target = VisitPairTransition([(1, 2), (2, 5)]), provenance = :synthetic,
+)
+acq = LongitudinalPPISpec(;
+    s.outcomes, s.predictions, s.times, structurally_observed = [1],
+    observation = LogisticObservation(s.histories),
+    target = ConditionalAcquisition(1, 5), provenance = :synthetic,
+)
+(; joint = run_longitudinal_ppi(s.data, joint; method = :va_ppi_f).estimate,
+   acquisition = only(run_longitudinal_ppi(s.data, acq; method = :va_ppi_f).estimate))
+```
+
 ## Scope and API
 
 Use independent subjects, a common schedule and fully recorded covariates.
@@ -212,6 +246,8 @@ KnownObservation
 LogisticObservation
 VisitMeans
 VisitMeanChange
+VisitPairTransition
+ConditionalAcquisition
 LongitudinalLinearModel
 PairwiseSlope
 run_longitudinal_ppi

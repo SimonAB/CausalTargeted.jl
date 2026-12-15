@@ -91,6 +91,18 @@ function _ppi_finish(spec, method::Symbol, base, refs, diagnostics;
         wov = [wov[b] - wov[a]]
         ic = ic[:, b:b] - ic[:, a:a]
         W = W[b:b, :] - W[a:a, :]
+    elseif target isa ConditionalAcquisition
+        θ_num, θ_den = θ[1], θ[2]
+        wov_num, wov_den = wov[1], wov[2]
+        isfinite(wov_den) && wov_den > 1e-12 ||
+            throw(ArgumentError("conditional acquisition denominator E[1 - Y_$(target.from)] must be positive; got $wov_den"))
+        isfinite(θ_den) && θ_den > 1e-12 ||
+            throw(ArgumentError("augmented conditional acquisition denominator E[1 - Y_$(target.from)] must be positive; got $θ_den"))
+        ψ = θ_num / θ_den
+        θ = [ψ]
+        wov = [wov_num / wov_den]
+        ic = (ic[:, 1:1] .- ψ .* ic[:, 2:2]) ./ θ_den
+        W = (W[1:1, :] .- ψ .* W[2:2, :]) ./ θ_den
     end
     # MD is applied inside each Gaussian root before the projection (§S5.1).
     scale = correction === :df ? n / (n - d) : 1.0

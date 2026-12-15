@@ -76,6 +76,7 @@ println(stderr, "TEST_IMPORTS_DONE (group=$(_TEST_GROUP))"); flush(stderr)
         @include_test "test_ppi_dr.jl"
         @include_test "test_ppi_inference.jl"
         @include_test "test_ppi_validation.jl"
+        @include_test "test_ppi_transitions.jl"
         @include_test "test_ppi_bridge.jl"
         @include_test "test_missingness_edge_cases.jl"
         if _UNIT_STRESS

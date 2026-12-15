@@ -231,6 +231,7 @@ export positivity_report, positivity_markdown, attach_positivity_summary!
 export screen_feasible_additive_shifts
 export LongitudinalPPISpec, LongitudinalPPIResult, run_longitudinal_ppi, run_dr_longitudinal_ppi
 export KnownObservation, LogisticObservation, VisitMeans, VisitMeanChange
+export VisitPairTransition, ConditionalAcquisition
 export LongitudinalLinearModel, PairwiseSlope
 export MissingDataResult, complete_numeric_column
 export impute_covariates_mean!, ipcw_weights, handle_missing_data, weighted_influence_summary
