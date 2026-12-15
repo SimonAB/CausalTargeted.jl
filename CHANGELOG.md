@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-15
+
+### Added
+
+- Longitudinal PPI targets `VisitPairTransition` (joint transition probability) and `ConditionalAcquisition` (conditional acquisition probability with stacked-EIF delta-method influence functions) supporting `:wov`, `:va_ppi_f`, and `:va_ppi_m`.
+
+### Changed
+
+- Document hierarchical Bayesian cluster logistic calibration and nonlinear misspecification limits; cite Robins (1986) in `fit_bayesian_gcomp`.
+
 ## [0.9.3] - 2026-12-14
 
 ### Changed
