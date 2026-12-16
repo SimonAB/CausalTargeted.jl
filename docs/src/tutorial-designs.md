@@ -99,22 +99,113 @@ the supplied covariates.
 
 ## Alternative designs for hidden confounding
 
-[`run_iv_estimator`](@ref) fits linear two-stage least squares with a
-heteroskedasticity-robust variance and reports a first-stage diagnostic.
-For a binary instrument and treatment, the complier interpretation requires
-relevance, independence, exclusion and monotonicity. Conventional Wald
-intervals can be unreliable with weak instruments. [Angrist, Imbens & Rubin (1996)](https://doi.org/10.1080/01621459.1996.10476902)
+[`run_iv_estimator`](@ref) fits linear two-stage least squares with one excluded
+instrument and reports a weak-instrument-robust confidence set for the linear IV
+coefficient. For an unadjusted binary instrument and treatment, interpreting
+the Wald ratio as a complier effect requires relevance, independence, exclusion
+and monotonicity. [Angrist, Imbens & Rubin (1996)](https://doi.org/10.1080/01621459.1996.10476902)
+
+For each candidate coefficient ``\beta``, the Anderson–Rubin test regresses
+``Y - \beta A`` on the instrument and included covariates, then tests whether
+the instrument coefficient is zero. The implementation uses an HC1 covariance
+and an asymptotic chi-squared reference. Its validity requires independent
+observations and a valid linear IV moment with nondegenerate variance at the
+true coefficient. Weak first-stage relevance does not change that test's
+reference distribution asymptotically. [Anderson & Rubin (1949)](https://doi.org/10.1214/aoms/1177730090),
+[Andrews, Cheng & Guggenberger (2020), §3](https://doi.org/10.1016/j.jeconom.2020.04.027)
+
+```@example
+using CausalTargeted, DataFrames, Random
+
+rng = Xoshiro(13)
+n = 400
+Z = randn(rng, n)
+U = randn(rng, n)
+A = 0.12 .* Z .+ U .+ randn(rng, n)
+Y = 2 .* A .+ (1 .+ abs.(Z)) .* U .+ randn(rng, n)
+fit = run_iv_estimator(DataFrame(; Z, A, Y), :Y, :A, :Z)
+fit.confidence_set
+```
+
+`confidence_set` contains the closed intervals of candidate values accepted by
+the test. It can contain an ordinary bounded interval, an unbounded interval,
+two disjoint tails, or all real values. An empty vector indicates rejection of
+every candidate. The squared coefficient and its HC1 variance are both quadratic
+in ``\beta``, so the inversion can find the whole set without a search grid.
+[Davidson & MacKinnon (2014), §3](https://doi.org/10.1111/ectj.12015)
+
+The 2SLS point estimate and conventional Wald interval are supplied alongside
+the confidence set. The Wald interval can be unreliable under weak relevance.
+`wald_status == :weak_instrument` flags that interval as descriptive when the
+robust first-stage F statistic is below 10. This threshold is a heuristic, and
+the Anderson–Rubin set is computed regardless of F. If the sample first-stage
+coefficient is numerically zero, the set is still computed and the 2SLS output
+is marked `:unavailable`. [Andrews, Stock & Sun (2019), §§4–5](https://doi.org/10.1146/annurev-economics-080218-025643)
 
 [`run_frontdoor_estimator`](@ref) uses a single mediator satisfying Pearl’s
 front-door criterion given the specified covariates. It uses parametric
 linear or logistic nuisance models, with Gaussian quadrature where needed.
 Binary treatment gives a treatment contrast. Continuous treatment gives a
 model-based average derivative, which measures local response rather than a
-finite exposure shift. Large density ratios are capped by the implementation.
+finite exposure shift. The implementation bounds ratios in magnitude at 50, log ratios at
+±40 and residual scales below at 0.000001. It guards fitted binary
+probabilities at 0.001 and 0.999, using only the lower bound on the observed
+mediator likelihood for a continuous exposure. Inspect `score_diagnostics`
+for counts of modified evaluations. When a bound changes the score, the
+point estimate is retained with `inference_status = :modified_score` and
+the ordinary standard error and confidence limits are withheld. Zero counts
+do not establish adequate overlap.
 [Pearl (1995)](https://doi.org/10.1093/biomet/82.4.669)
 and [Fulcher et al. (2020), Theorem 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC7845925/)
 give the identification and the influence-function construction for the
 binary treatment contrast under the front-door conditions.
+
+For a continuous exposure and mediator, a few observations can dominate
+the derivative even if no fitted ratio reached the cap. In the Gaussian
+working model, centre both variables given the baseline covariates. Write
+``A \sim N(0,s^2)`` and ``M = aA + \epsilon`` with independent
+``\epsilon \sim N(0,t^2)``. For the squared derivative weight the integral
+over the observed law contains, up to constants, the factor
+
+```math
+m^2 \exp\left(-\frac{m^2}{t^2+a^2s^2}
++\frac{(m-ax)^2}{2t^2}-\frac{x^2}{2s^2}\right).
+```
+
+Here ``x`` is the exposure value. Integrating over ``x`` first requires
+``t^2>a^2s^2`` and replaces the last two terms in the exponent by
+``m^2/[2(t^2-a^2s^2)]``. The remaining integral is finite when
+``t^2>3a^2s^2``. The field `gaussian_ratio_index` reports the fitted
+``3a^2s^2/t^2``. At or above one, the software withholds ordinary intervals.
+This calculation concerns the weight under the fitted model. It cannot
+guarantee adequate precision in a particular sample.
+
+For a continuous mediator and outcome, an alternative is to specify two
+additive linear conditional means before looking at the estimates.
+[Gupta, Lipton & Childers (2021)](https://proceedings.mlr.press/v161/gupta21b.html)
+analyse the linear frontdoor product. This implementation combines the
+two fitted slope scores row by row using the product rule. Their empirical
+covariance enters the standard error because they share the same sample.
+
+```@example
+using CausalTargeted, DataFrames, Random
+rng = Xoshiro(71)
+u, e, v, r = eachcol(randn(rng, 600, 4))
+A = u + e
+M = 1.5A + v
+Y = 2M + u + r
+data = DataFrame(; A, M, Y)
+score = run_frontdoor_estimator(data, :Y, :A, :M)
+linear = run_frontdoor_estimator(data, :Y, :A, :M; estimator = :linear_product)
+@assert score.gaussian_ratio_index > 1 && isnan(score.se)
+@assert isfinite(linear.se)
+(; score.inference_status, linear.estimate, linear.se)
+```
+
+The structural slope is 3. The linear estimate assumes the two linear
+mechanisms and independent observations. First-order inference can fail
+when both slopes are close to zero. The Workbench never switches methods
+automatically.
 
 [`run_proximal_gformula`](@ref) fits a linear outcome bridge using treatment
 and outcome proxies. The proxies need the required exclusion relationships,

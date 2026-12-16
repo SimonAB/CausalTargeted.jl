@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `run_iv_estimator` now returns an HC1 Anderson–Rubin confidence set and
+  `wald_status`. The set can be empty, unbounded or disconnected. A singular
+  first stage can leave the set informative even when 2SLS is undefined.
+- `run_frontdoor_estimator` accepts `estimator = :linear_product` for a continuous
+  mediator and outcome under additive linear models. This requires an explicit
+  choice of estimator.
+
+### Changed
+
+- Frontdoor one-step results retain the point estimate but withhold ordinary
+  standard errors and intervals when safeguards modify the score or the
+  fitted Gaussian derivative weight lacks a finite second moment. Inspect
+  `inference_status`, `score_diagnostics` and `gaussian_ratio_index`.
+
 ## [0.9.5] - 2026-12-16
 
 ### Added

@@ -1,6 +1,7 @@
 using CausalDynamics
 using CausalTargeted
 using DataFrames
+using Distributions: Chisq, quantile
 using Graphs
 using LinearAlgebra
 using StableRNGs
@@ -176,6 +177,10 @@ using Test
         @test isapprox(mean(res_iv.ic), 0.0; atol = 1e-10)
         @test res_iv.first_stage_f > 50.0
         @test !res_iv.weak_instrument_warning
+        @test res_iv.wald_status === :available
+        @test res_iv.confidence_set_method === :anderson_rubin_hc1
+        @test res_iv.confidence_level == 0.95
+        @test only(res_iv.confidence_set)[1] < true_beta < only(res_iv.confidence_set)[2]
 
         # Exact equivalence to FWL Wald ratio on residualized Z, A, Y
         W_mat = hcat(ones(n), W)
@@ -196,6 +201,7 @@ using Test
         )
         @test res_weak.first_stage_f < 10.0
         @test res_weak.weak_instrument_warning
+        @test res_weak.wald_status === :weak_instrument
 
         # Certificate gate acceptance and refusal
         g_cond = CausalGraph(5)
@@ -237,6 +243,61 @@ using Test
         @test_throws ArgumentError run_iv_estimator(
             df_named, :Y, :X, :Z; covariates = [:W], identification = id_wrong,
         )
+    end
+
+    @testset "Anderson–Rubin test inversion" begin
+        solve = CausalTargeted._iv_quadratic_set
+        @test solve(1.0, 0.0, -1.0) == [(-1.0, 1.0)]
+        @test solve(-1.0, 0.0, 1.0) == [(-Inf, -1.0), (1.0, Inf)]
+        @test solve(1.0, -2.0, 1.0) == [(1.0, 1.0)]
+        @test solve(-1.0, 2.0, -1.0) == [(-Inf, Inf)]
+        @test solve(0.0, 2.0, -1.0) == [(-Inf, 0.5)]
+        @test solve(0.0, -2.0, 1.0) == [(0.5, Inf)]
+        @test isempty(solve(1.0, 0.0, 1.0))
+        @test isempty(solve(0.0, 0.0, 1.0))
+        @test solve(0.0, 0.0, 0.0) == [(-Inf, Inf)]
+
+        rng = StableRNG(835)
+        n = 400
+        W = randn(rng, n)
+        Z = W .+ randn(rng, n)
+        U = (1 .+ abs.(Z)) .* randn(rng, n)
+        A = 0.6 .* Z .+ W .+ U
+        Y = 2 .* A .+ W .+ U .+ (1 .+ Z .^ 2) .* randn(rng, n)
+        Zmat = hcat(ones(n), W, Z)
+        weight_z = vec(pinv(Zmat)[3, :])
+        level = 0.90
+        fit = run_iv_estimator(DataFrame(; Z, W, A, Y), :Y, :A, :Z; covariates = [:W], level)
+        # Calculate the restricted regression anew at each candidate effect.
+        function ar_statistic(β)
+            restricted_y = Y .- β .* A
+            coef = Zmat \ restricted_y
+            residual = restricted_y .- Zmat * coef
+            se2 = n / (n - size(Zmat, 2)) * sum(abs2, weight_z .* residual)
+            return coef[3]^2 / se2
+        end
+        critical = quantile(Chisq(1), level)
+        lower, upper = only(fit.confidence_set)
+        @test ar_statistic(lower) ≈ critical
+        @test ar_statistic(upper) ≈ critical
+        @test ar_statistic((lower + upper) / 2) < critical
+        @test ar_statistic(lower - 1) > critical
+        @test ar_statistic(upper + 1) > critical
+
+        # A zero sample first stage makes 2SLS undefined but leaves the test intact.
+        Z = [-1.0, -1.0, 1.0, 1.0]
+        A = [-1.0, 1.0, -1.0, 1.0]
+        Y = Z .+ 0.5 .* A
+        zero_stage = @test_logs (:warn, r"Weak instrument") run_iv_estimator(
+            DataFrame(; Z, A, Y), :Y, :A, :Z,
+        )
+        @test zero_stage.wald_status === :unavailable
+        @test ismissing(zero_stage.estimate)
+        @test ismissing(zero_stage.ci_lower)
+        @test length(zero_stage.confidence_set) == 2
+        @test zero_stage.confidence_set[1][1] == -Inf
+        @test zero_stage.confidence_set[2][2] == Inf
+        @test zero_stage.confidence_set[1][2] < 0.5 < zero_stage.confidence_set[2][1]
     end
 
     @testset "run_frontdoor_estimator: recovery across binary/continuous & 30-rep coverage" begin
@@ -306,7 +367,19 @@ using Test
         @test res_c.treatment_type === :continuous
         @test res_c.mediator_type === :continuous
         @test abs(res_c.estimate - true_slope) < 0.20
-        @test res_c.ci_lower < true_slope < res_c.ci_upper
+        @test res_c.gaussian_ratio_index > 1
+        @test res_c.inference_status === :unstable_density_ratio
+        @test isnan(res_c.se)
+        linear = run_frontdoor_estimator(df_c, :Y, :A, :M; covariates = [:W], estimator = :linear_product)
+        @test linear.ci_lower < true_slope < linear.ci_upper
+        @test linear.se ≈ std(linear.ic) / sqrt(n_c)
+        @test linear.estimate ≈ (hcat(ones(n_c), A_c, W_c) \ M_c)[2] *
+            (hcat(ones(n_c), M_c, A_c, W_c) \ Y_c)[2]
+        @test_throws ArgumentError run_frontdoor_estimator(df_fd, :Y, :A, :M; estimator = :linear_product)
+        mild = DataFrame(A = A_c, M = M_c - 0.8A_c, Y = Y_c, W = W_c)
+        regular = run_frontdoor_estimator(mild, :Y, :A, :M; covariates = [:W])
+        @test regular.gaussian_ratio_index < 1
+        @test regular.inference_status == :available && isfinite(regular.se)
 
         # 3. Binary A, Continuous M, Continuous Y
         rng_bm = StableRNG(303)
@@ -384,4 +457,22 @@ using Test
             df_fd, :Y, :A, :M; covariates = [:W], identification = id_fd_bad,
         )
     end
+end
+
+@testset "Frontdoor score safeguards" begin
+    rng = StableRNG(817)
+    a = repeat([0.0, 1.0], 200)
+    y = a + randn(rng, length(a))
+    for exposure in (a, a + randn(rng, length(a)))
+        # Near-deterministic mediator. Conditional residual SD hits the floor.
+        m = 2exposure + 1e-9randn(rng, length(a))
+        fit = run_frontdoor_estimator(DataFrame(; a = exposure, m, y), :y, :a, :m)
+        @test fit.score_diagnostics.scale > 0
+        @test fit.inference_status == :modified_score
+        @test isfinite(fit.estimate)
+        @test all(isnan, (fit.se, fit.ci_lower, fit.ci_upper))
+    end
+    fit = run_frontdoor_estimator(DataFrame(; a, m = copy(a), y), :y, :a, :m)
+    @test fit.score_diagnostics.probability > 0
+    @test isnan(fit.se)
 end

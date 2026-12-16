@@ -168,21 +168,76 @@ function _gauss_hermite_normal(k::Int = 15)
     return F.values, vec(F.vectors[1, :] .^ 2)
 end
 
+# Invert a quadratic inequality without truncating either tail to a search grid.
+function _iv_quadratic_set(a::Float64, b::Float64, c::Float64)
+    all_real = [(-Inf, Inf)]
+    empty_set = Tuple{Float64, Float64}[]
+    if a == 0.0
+        b == 0.0 && return c <= 0.0 ? all_real : empty_set
+        return b > 0.0 ? [(-Inf, -c / b)] : [(-c / b, Inf)]
+    end
+
+    # Scale by a power of two to preserve the signs near a change in topology.
+    _, exponent = frexp(max(abs(a), abs(b), abs(c)))
+    a, b, c = ldexp(a, -exponent), ldexp(b, -exponent), ldexp(c, -exponent)
+    four_ac = (4 * a) * c
+    discriminant = fma(b, b, -four_ac) + fma(-4 * a, c, four_ac)
+    if discriminant <= 0.0
+        a < 0.0 && return all_real
+        discriminant < 0.0 && return empty_set
+        root = -b / (2 * a)
+        return [(root, root)]
+    end
+
+    # Use the product of the roots for the one prone to cancellation.
+    q = -(b + copysign(sqrt(discriminant), b)) / 2
+    lower, upper = minmax(q / a, c / q)
+    return a > 0.0 ? [(lower, upper)] : [(-Inf, lower), (upper, Inf)]
+end
+
+function _iv_anderson_rubin_set(π_y, π_a, scores_y, scores_a, level)
+    critical = quantile(Chisq(1), level)
+    # The restricted outcome Y - βA has excluded-instrument coefficient
+    # π_y - βπ_a and HC1 score vector scores_y - βscores_a.
+    a = π_a^2 - critical * dot(scores_a, scores_a)
+    b = 2 * (critical * dot(scores_y, scores_a) - π_y * π_a)
+    c = π_y^2 - critical * dot(scores_y, scores_y)
+    return _iv_quadratic_set(a, b, c)
+end
+
 """
     run_iv_estimator(data, outcome, treatment, instrument; covariates=Symbol[], level=0.95, identification=nothing) -> NamedTuple
 
-Two-stage least squares (2SLS / Wald) instrumental-variable estimator with
-heteroskedasticity-robust (HC1) sandwich variance, Wald confidence interval, and
-robust first-stage partial F-statistic (`first_stage_f`,
-`weak_instrument_warning = first_stage_f < 10.0`).
+Fit two-stage least squares (2SLS) with one excluded instrument and return an
+Anderson–Rubin confidence set by inverting the HC1 test of the instrument
+coefficient in the regression of ``Y - \\beta A`` on the instrument and the
+included covariates. The test uses an asymptotic chi-squared reference with one
+degree of freedom. It assumes independent observations, a valid linear IV moment
+condition and a nondegenerate moment variance under the null.
+
+`confidence_set` is a vector of closed `(lower, upper)` intervals. Infinite
+endpoints represent unbounded tails and an empty vector means every candidate
+was rejected. `confidence_set_method` is `:anderson_rubin_hc1` and
+`confidence_level` is `level`. The inversion solves a quadratic inequality over
+the whole real line, including its equality boundary when the estimated
+variance and coefficient both vanish.
+
+`estimate`, `se`, `ci_lower`, `ci_upper` and `ic` describe the conventional 2SLS
+fit with HC1 variance. `wald_status` is `:weak_instrument` when
+`first_stage_f < 10.0` and flags the Wald interval as descriptive. It is
+`:available` for the other nonsingular fits. The F threshold is a diagnostic
+heuristic. If the sample first-stage coefficient is numerically zero, these
+five 2SLS fields are `missing` and `wald_status` is `:unavailable`.
 
 When `identification` (`IdentificationResult` or `IdentificationCertificate`) is
 provided, verifies that `identifiable == true`, `identification_status === :identified`,
 and `strategy === :instrumental_variable`, refusing otherwise with `ArgumentError`.
 
 # References
-- Angrist, J. D., & Pischke, J. S. (2009). *Mostly Harmless Econometrics*, Chapter 4.
-- Staiger, D., & Stock, J. H. (1997). Instrumental variables regression with weak instruments. *Econometrica*, 65(3), 557–586.
+
+- [Anderson & Rubin (1949)](https://doi.org/10.1214/aoms/1177730090), original test.
+- [Andrews, Cheng & Guggenberger (2020), §3](https://doi.org/10.1016/j.jeconom.2020.04.027), asymptotically equivalent heteroskedasticity-robust test.
+- [Davidson & MacKinnon (2014), §3](https://doi.org/10.1111/ectj.12015), quadratic inversion in the homoskedastic case.
 """
 function run_iv_estimator(
     data::AbstractDataFrame,
@@ -234,7 +289,6 @@ function run_iv_estimator(
         "treatment :$treatment has zero variance",
     ))
 
-    X = hcat(a, W)
     Zmat = hcat(z, W)
 
     # First stage: A ~ Z + W with HC1 robust partial F-statistic for Z
@@ -243,39 +297,38 @@ function run_iv_estimator(
     issuccess(F_zz) || throw(ArgumentError(
         "instrument and covariate design matrix is singular or collinear",
     ))
-    pi_hat = F_zz \ (transpose(Zmat) * a)
-    v_hat = a .- Zmat * pi_hat
-    ZtZ_inv = inv(F_zz)
-    meat_fs = transpose(Zmat) * ((v_hat .^ 2) .* Zmat)
-    hc1_factor = n / (n - p)
-    V_fs_hc1 = hc1_factor .* (ZtZ_inv * meat_fs * ZtZ_inv)
-    se_pi1 = sqrt(max(V_fs_hc1[1, 1], 0.0))
-    first_stage_f = se_pi1 > 0.0 ? (pi_hat[1] / se_pi1)^2 : 0.0
-    weak_warning = first_stage_f < 10.0
-    if weak_warning
-        @warn "Weak instrument detected for :$instrument -> :$treatment (first_stage_f=$(round(first_stage_f; digits=2)) < 10.0)"
-    end
-
-    # Second stage: exact 2SLS with structural residuals evaluated at actual X
-    ZtX = transpose(Zmat) * X
-    F_zx = lu(ZtX; check = false)
-    if !issuccess(F_zx) || abs(pi_hat[1]) <= 1e-12
-        throw(ArgumentError(
-            "2SLS system is singular: instrument :$instrument has negligible partial relevance for :$treatment",
-        ))
-    end
-    theta = F_zx \ (transpose(Zmat) * y)
-    estimate = Float64(theta[1])
-    u_hat = y .- X * theta
-
-    # HC1 sandwich variance and centred influence curve for theta[1]
+    π_a = F_zz \ (transpose(Zmat) * a)
+    π_y = F_zz \ (transpose(Zmat) * y)
+    residual_a = a .- Zmat * π_a
+    residual_y = y .- Zmat * π_y
     e1 = zeros(Float64, p)
     e1[1] = 1.0
-    w_ic = transpose(ZtX) \ e1
-    ic_raw = (Zmat * w_ic) .* u_hat .* (n * sqrt(hc1_factor))
-    ic = ic_raw .- mean(ic_raw)
-    se = sqrt(sum(abs2, ic_raw) / n^2)
-    ci_lower, ci_upper = wald_ci(estimate, se; alpha = 1.0 - level)
+    weights_z = Zmat * (F_zz \ e1)
+    hc1_factor = n / (n - p)
+    scores_a = sqrt(hc1_factor) .* weights_z .* residual_a
+    scores_y = sqrt(hc1_factor) .* weights_z .* residual_y
+
+    # Detect a coefficient indistinguishable from zero at the scale of its sum.
+    singular = abs(π_a[1]) <= eps(Float64) * sum(abs, weights_z .* a)
+    first_stage_f = singular ? 0.0 : (π_a[1] / norm(scores_a))^2
+    weak_warning = first_stage_f < 10.0
+    if weak_warning
+        @warn "Weak instrument detected for :$instrument -> :$treatment (first_stage_f=$(round(first_stage_f; digits=2)) < 10.0). Use the Anderson–Rubin confidence set for inference."
+    end
+
+    confidence_set = _iv_anderson_rubin_set(π_y[1], π_a[1], scores_y, scores_a, level)
+    estimate = se = ci_lower = ci_upper = ic = missing
+    wald_status = :unavailable
+    if !singular
+        # In a just-identified design the reduced-form ratio is exactly 2SLS.
+        # The reduced-form residual difference is its structural residual.
+        estimate = π_y[1] / π_a[1]
+        ic_raw = (n / π_a[1]) .* (scores_y .- estimate .* scores_a)
+        ic = ic_raw .- mean(ic_raw)
+        se = norm(ic_raw) / n
+        ci_lower, ci_upper = wald_ci(estimate, se; alpha = 1.0 - level)
+        wald_status = weak_warning ? :weak_instrument : :available
+    end
 
     return (
         estimate = estimate,
@@ -287,6 +340,10 @@ function run_iv_estimator(
         ic = ic,
         n = n,
         method = :iv_2sls,
+        confidence_set = confidence_set,
+        confidence_set_method = :anderson_rubin_hc1,
+        confidence_level = level,
+        wald_status = wald_status,
     )
 end
 
@@ -305,8 +362,58 @@ function _eval_outcome_model(
     return y_is_binary ? _expit_stable.(eta) : eta
 end
 
+# Count modified evaluations, including quadrature nodes. A single subject may
+# contribute several evaluations. Do not silently label a modified score an EIF.
+mutable struct _FrontdoorGuards
+    probability::Int
+    log_ratio::Int
+    ratio::Int
+    scale::Int
+end
+
+@inline function _fd_bound(g::_FrontdoorGuards, field::Symbol, x, lo, hi)
+    y = clamp(x, lo, hi)
+    if y != x
+        setfield!(g, field, getfield(g, field) + 1)
+    end
+    return y
+end
+
+# Partial out the other regressors. The resulting column divided by its
+# squared norm gives the observation weights of the coefficient of interest.
+function _fd_slope(x, y, controls)
+    rank(controls) == size(controls, 2) || throw(ArgumentError("rank-deficient frontdoor controls"))
+    residuals = hcat(x, y)
+    residuals .-= controls * (controls \ residuals)
+    z, u = eachcol(residuals)
+    norm(z) > sqrt(eps(Float64)) * norm(x) ||
+        throw(ArgumentError("frontdoor slope has no residual variation"))
+    weights = z ./ dot(z, z)
+    slope = dot(weights, u)
+    return slope, length(y) .* weights .* (u .- slope .* z)
+end
+
+function _linear_frontdoor(a, m, y, W, X_AW, a_is_binary, level)
+    α, ic_α = _fd_slope(a, m, W)
+    β, ic_β = _fd_slope(m, y, X_AW)
+    estimate = α * β
+    # The two regressions use the same observations. Combining the scores
+    # before computing the variance retains their empirical covariance.
+    ic = β .* ic_α .+ α .* ic_β
+    n = length(ic)
+    se = std(ic) / sqrt(n)
+    ok = isfinite(se) && se > 0
+    lower, upper = ok ? wald_ci(estimate, se; alpha = 1 - level) : (NaN, NaN)
+    return (; estimate, plugin_estimate = estimate, se = ok ? se : NaN,
+        ci_lower = lower, ci_upper = upper, ic, n,
+        treatment_type = a_is_binary ? :binary : :continuous,
+        mediator_type = :continuous, method = :frontdoor,
+        estimator = :linear_product, inference_status = ok ? :available : :degenerate_score,
+        score_diagnostics = (; exposure_slope = α, mediator_slope = β))
+end
+
 """
-    run_frontdoor_estimator(data, outcome, treatment, mediator; covariates=Symbol[], level=0.95, identification=nothing) -> NamedTuple
+    run_frontdoor_estimator(data, outcome, treatment, mediator; estimator=:onestep, covariates=Symbol[], level=0.95, identification=nothing) -> NamedTuple
 
 Pearl (1995) / Fulcher et al. (2020) frontdoor plug-in and one-step efficient
 influence function (EIF) estimator for binary or continuous `treatment` and
@@ -317,6 +424,21 @@ influence function (EIF) estimator for binary or continuous `treatment` and
 - When `treatment` is continuous, estimates the average causal derivative
   ``\\mathbb{E}[\\partial_a \\mathbb{E}[Y(a) \\mid W]]`` via the corresponding
   frontdoor derivative EIF.
+
+The returned `score_diagnostics` counts probability, log-ratio, ratio and
+residual-scale adjustments. If any safeguard changes the fitted score,
+`inference_status = :modified_score` and the ordinary SE and limits are
+`NaN`. The point estimate and centred score remain available for inspection.
+For two continuous Gaussian mechanisms, `:unstable_density_ratio` also
+withholds intervals if the fitted derivative weight lacks a second moment.
+An unmodified fit still requires adequate overlap and valid nuisance models.
+
+With continuous mediator and outcome, `estimator=:linear_product` explicitly
+assumes additive linear regressions for both mechanisms. It multiplies the
+two slopes and estimates uncertainty from their joint first-order scores
+([Gupta et al., 2021](https://proceedings.mlr.press/v161/gupta21b.html)).
+This requires independent rows and is nonregular when both slopes vanish.
+No automatic fallback changes the estimator.
 
 When `identification` (`IdentificationResult` or `IdentificationCertificate`) is
 provided, verifies that `identifiable == true`, `identification_status === :identified`,
@@ -336,6 +458,7 @@ function run_frontdoor_estimator(
     covariates::AbstractVector{Symbol} = Symbol[],
     level::Float64 = 0.95,
     identification = nothing,
+    estimator::Symbol = :onestep,
 )
     0.0 < level < 1.0 || throw(ArgumentError(
         "level must lie strictly between 0 and 1, got $level",
@@ -379,6 +502,12 @@ function run_frontdoor_estimator(
     y_is_binary = _is_binary_01(y)
 
     X_AW = outcome_design_matrix(W_cov, a)
+    if estimator === :linear_product
+        (m_is_binary || y_is_binary) && throw(ArgumentError(
+            "linear_product requires continuous mediator and outcome"))
+        return _linear_frontdoor(a, m, y, W_cov, X_AW, a_is_binary, level)
+    end
+    estimator === :onestep || throw(ArgumentError("choose :onestep or :linear_product"))
     X_MAW = Matrix{Float64}(undef, n, k + 2)
     @inbounds begin
         X_MAW[:, 1] .= W_cov[:, 1]
@@ -393,28 +522,30 @@ function run_frontdoor_estimator(
     beta_Y = y_is_binary ? _fit_logistic_coef(X_MAW, y) : _fit_linear_coef(X_MAW, y)
     mu_obs = _eval_outcome_model(beta_Y, W_cov, m, a, y_is_binary)
 
+    guards = _FrontdoorGuards(0, 0, 0, 0)
+    probability(p) = _fd_bound(guards, :probability, p, 1e-3, 1 - 1e-3)
+    logratio(x) = _fd_bound(guards, :log_ratio, x, -40.0, 40.0)
+    ratio(x) = _fd_bound(guards, :ratio, x, -50.0, 50.0)
+    scale(x) = _fd_bound(guards, :scale, x, 1e-6, Inf)
+
     # Mediator nuisance P(M | A, W)
     if m_is_binary
         alpha_M = _fit_logistic_coef(X_AW, m)
-        pM_fn = a_val -> clamp.(
-            _expit_stable.(outcome_design_matrix(W_cov, a_val) * alpha_M),
-            1e-3,
-            1.0 - 1e-3,
-        )
+        pM_fn = a_val -> _expit_stable.(outcome_design_matrix(W_cov, a_val) * alpha_M)
     else
         alpha_M = _fit_linear_coef(X_AW, m)
         mM_fn = a_val -> outcome_design_matrix(W_cov, a_val) * alpha_M
         m_M_obs = X_AW * alpha_M
         df_M = max(n - size(X_AW, 2), 1)
-        sigma_M = max(sqrt(sum(abs2, m .- m_M_obs) / df_M), 1e-6)
+        sigma_M = scale(sqrt(sum(abs2, m .- m_M_obs) / df_M))
     end
 
+    gaussian_ratio_index = nothing
     gh_z, gh_w = _gauss_hermite_normal(15)
-    max_ratio = 50.0
 
     if a_is_binary
         gamma_A = _fit_logistic_coef(W_cov, a)
-        pi1 = clamp.(_expit_stable.(W_cov * gamma_A), 1e-3, 1.0 - 1e-3)
+        pi1 = probability.(_expit_stable.(W_cov * gamma_A))
         pi0 = 1.0 .- pi1
 
         ones_n = ones(Float64, n)
@@ -424,14 +555,14 @@ function run_frontdoor_estimator(
         mu_bar_obs = pi1 .* mu_m_1 .+ pi0 .* mu_m_0
 
         if m_is_binary
-            pM_1 = pM_fn(ones_n)
-            pM_0 = pM_fn(zeros_n)
-            pM_obs = pM_fn(a)
+            pM_1 = probability.(pM_fn(ones_n))
+            pM_0 = probability.(pM_fn(zeros_n))
+            pM_obs = probability.(pM_fn(a))
             pM_obs_i = ifelse.(m .== 1.0, pM_obs, 1.0 .- pM_obs)
             pM_1_i = ifelse.(m .== 1.0, pM_1, 1.0 .- pM_1)
             pM_0_i = ifelse.(m .== 1.0, pM_0, 1.0 .- pM_0)
-            ratio1 = clamp.(pM_1_i ./ pM_obs_i, 0.0, max_ratio)
-            ratio0 = clamp.(pM_0_i ./ pM_obs_i, 0.0, max_ratio)
+            ratio1 = ratio.(pM_1_i ./ pM_obs_i)
+            ratio0 = ratio.(pM_0_i ./ pM_obs_i)
 
             mu_bar_1 = pi1 .* _eval_outcome_model(beta_Y, W_cov, ones_n, ones_n, y_is_binary) .+
                        pi0 .* _eval_outcome_model(beta_Y, W_cov, ones_n, zeros_n, y_is_binary)
@@ -449,8 +580,8 @@ function run_frontdoor_estimator(
             mM_0 = mM_fn(zeros_n)
             inv_2s2 = 0.5 / (sigma_M * sigma_M)
             d_obs2 = (m .- m_M_obs) .^ 2
-            ratio1 = clamp.(exp.(clamp.(-((m .- mM_1) .^ 2 .- d_obs2) .* inv_2s2, -40.0, 40.0)), 0.0, max_ratio)
-            ratio0 = clamp.(exp.(clamp.(-((m .- mM_0) .^ 2 .- d_obs2) .* inv_2s2, -40.0, 40.0)), 0.0, max_ratio)
+            ratio1 = ratio.(exp.(logratio.(-((m .- mM_1) .^ 2 .- d_obs2) .* inv_2s2)))
+            ratio0 = ratio.(exp.(logratio.(-((m .- mM_0) .^ 2 .- d_obs2) .* inv_2s2)))
 
             if !y_is_binary
                 gamma1 = pi1 .* _eval_outcome_model(beta_Y, W_cov, mM_1, ones_n, false) .+
@@ -490,7 +621,7 @@ function run_frontdoor_estimator(
         gamma_A = _fit_linear_coef(W_cov, a)
         m_A = W_cov * gamma_A
         df_A = max(n - k, 1)
-        sigma_A = max(sqrt(sum(abs2, a .- m_A) / df_A), 1e-6)
+        sigma_A = scale(sqrt(sum(abs2, a .- m_A) / df_A))
         s_A = (a .- m_A) ./ (sigma_A * sigma_A)
 
         if !y_is_binary
@@ -505,8 +636,11 @@ function run_frontdoor_estimator(
 
         if m_is_binary
             alpha_A = alpha_M[2]
+            # Only the observed likelihood is a denominator. The derivative
+            # and quadrature integrand require the actual logistic curve.
             pM_obs = pM_fn(a)
-            pM_obs_i = ifelse.(m .== 1.0, pM_obs, 1.0 .- pM_obs)
+            likelihood = ifelse.(m .== 1.0, pM_obs, 1.0 .- pM_obs)
+            pM_obs_i = _fd_bound.(Ref(guards), :probability, likelihood, 1e-3, 1.0)
             dp1_obs = alpha_A .* pM_obs .* (1.0 .- pM_obs)
 
             ones_n = ones(Float64, n)
@@ -539,7 +673,7 @@ function run_frontdoor_estimator(
                 _eval_outcome_model(beta_Y, W_cov, zeros_n, a, y_is_binary)
             )
             dpM_i = ifelse.(m .== 1.0, E_dp1, -E_dp1)
-            ratio_deriv = clamp.(dpM_i ./ pM_obs_i, -max_ratio, max_ratio)
+            ratio_deriv = ratio.(dpM_i ./ pM_obs_i)
             phi = dgamma_obs .+ nu_deriv_obs .- E_dgamma .+
                   s_A .* (mu_bar_obs .- gamma_obs) .+
                   ratio_deriv .* (y .- mu_obs)
@@ -549,14 +683,16 @@ function run_frontdoor_estimator(
             mu_M_W = mM_fn(m_A)
             var_M_W = alpha_A * alpha_A * sigma_A * sigma_A + sigma_M * sigma_M
             sd_M_W = sqrt(var_M_W)
+            # The second moment integrates f(M|W)^2 / f(M|A,W) over
+            # M and the law of A|W. Completing the Gaussian square gives
+            # σ_M² > 3 α_A² σ_A². See the design tutorial for derivation.
+            gaussian_ratio_index = 3 * (alpha_A * sigma_A / sigma_M)^2
 
             log_ratio_M = -((m .- mu_M_W) .^ 2) ./ (2.0 * var_M_W) .+
                           ((m .- m_M_obs) .^ 2) ./ (2.0 * sigma_M * sigma_M)
-            ratio_M = (sigma_M / sd_M_W) .* exp.(clamp.(log_ratio_M, -40.0, 40.0))
-            ratio_deriv = clamp.(
+            ratio_M = (sigma_M / sd_M_W) .* exp.(logratio.(log_ratio_M))
+            ratio_deriv = ratio.(
                 alpha_A .* ratio_M .* ((m .- mu_M_W) ./ var_M_W),
-                -max_ratio,
-                max_ratio,
             )
 
             if !y_is_binary
@@ -598,8 +734,13 @@ function run_frontdoor_estimator(
 
     estimate = mean(phi)
     ic = phi .- estimate
-    se = sqrt(sum(abs2, ic) / (n * (n - 1)))
-    ci_lower, ci_upper = wald_ci(estimate, se; alpha = 1.0 - level)
+    score_diagnostics = (; guards.probability, guards.log_ratio, guards.ratio, guards.scale)
+    modified = any(>(0), values(score_diagnostics))
+    unstable = gaussian_ratio_index !== nothing && gaussian_ratio_index >= 1
+    status = modified ? :modified_score : unstable ? :unstable_density_ratio : :available
+    all(isfinite, ic) || throw(DomainError(estimate, "non-finite frontdoor score"))
+    se = status === :available ? std(ic) / sqrt(n) : NaN
+    ci_lower, ci_upper = status === :available ? wald_ci(estimate, se; alpha = 1.0 - level) : (NaN, NaN)
 
     return (
         estimate = estimate,
@@ -612,6 +753,10 @@ function run_frontdoor_estimator(
         treatment_type = a_is_binary ? :binary : :continuous,
         mediator_type = m_is_binary ? :binary : :continuous,
         method = :frontdoor,
+        estimator = :onestep,
+        gaussian_ratio_index = gaussian_ratio_index,
+        inference_status = status,
+        score_diagnostics = score_diagnostics,
     )
 end
 

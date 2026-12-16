@@ -99,7 +99,17 @@ package docs stay aligned. Prefer DOIs when citing externally.
 
 - Angrist, J. D., Imbens, G. W., & Rubin, D. B. (1996). Identification of causal effects using instrumental variables. *Journal of the American Statistical Association*, *91*(434), 444–455. [doi:10.1080/01621459.1996.10476902](https://doi.org/10.1080/01621459.1996.10476902) — key `angrist1994identification`
 
+- Anderson, T. W., & Rubin, H. (1949). Estimation of the parameters of a single equation in a complete system of stochastic equations. *The Annals of Mathematical Statistics*, *20*(1), 46–63. [doi:10.1214/aoms/1177730090](https://doi.org/10.1214/aoms/1177730090) — key `anderson1949estimation`
+
+- Andrews, D. W. K., Cheng, X., & Guggenberger, P. (2020). Generic results for establishing the asymptotic size of confidence sets and tests. *Journal of Econometrics*, *218*(2), 496–531. [doi:10.1016/j.jeconom.2020.04.027](https://doi.org/10.1016/j.jeconom.2020.04.027) — key `andrews2020generic`
+
+- Davidson, R., & MacKinnon, J. G. (2014). Confidence sets based on inverting Anderson–Rubin tests. *The Econometrics Journal*, *17*(2), S39–S58. [doi:10.1111/ectj.12015](https://doi.org/10.1111/ectj.12015) — key `davidson2014confidence`
+
+- Andrews, I., Stock, J. H., & Sun, L. (2019). Weak instruments in IV regression. *Annual Review of Economics*, *11*, 727–753. [doi:10.1146/annurev-economics-080218-025643](https://doi.org/10.1146/annurev-economics-080218-025643) — key `andrews2019weak`
+
 - Pearl, J. (1995). Causal diagrams for empirical research. *Biometrika*, *82*(4), 669–688. [doi:10.1093/biomet/82.4.669](https://doi.org/10.1093/biomet/82.4.669)
+
+- Gupta, S., Lipton, Z. C., & Childers, D. (2021). [Estimating treatment effects with observed confounders and mediators](https://proceedings.mlr.press/v161/gupta21b.html). *PMLR*, 161, 982–991. Book key `gupta2021estimating`.
 
 - Fulcher, I. R., Shpitser, I., Marealle, S., & Tchetgen Tchetgen, E. J. (2020). Robust inference on population indirect causal effects: the generalized front door criterion. *Journal of the Royal Statistical Society: Series B*, *82*(1), 199–214. [Full text](https://pmc.ncbi.nlm.nih.gov/articles/PMC7845925/)
 
