@@ -4,6 +4,8 @@
 CurrentModule = CausalTargeted
 ```
 
+`CausalTargeted.jl` is part of the [CDCS](https://simonab.github.io/cdcs/) suite of Julia packages for causal inference in dynamical and complex systems.
+
 Given data and a known adjustment set, CausalTargeted estimates the causal
 effect of shifting a continuous, discrete, or longitudinal exposure, with
 small-sample defaults, positivity diagnostics, and omitted-confounder
