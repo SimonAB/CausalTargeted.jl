@@ -15,6 +15,7 @@ Docstrings on exported symbols also carry `# References` sections where applicab
 - [Super Learner & schemas](api/super_learner.md) — Super Learner fitting and libraries, small-*n* recommendations, cross-fitted nuisance interfaces, covariate schemas, design matrices, and estimand types.
 - [Missingness & diagnostics](api/diagnostics_missingness.md) — missing-data handling, IPCW, posterior imputation and pooling, domain transportability, positivity reports, and sensitivity calibration.
 - [Planning, certificates & plotting](api/planning_plotting.md) — temporal estimation plans, MTP execution planning, policy choice, identification certificates, run metadata, MTP effect curves, and synthetic DGPs.
+- [Instruments, front-door, proximal & interference](api/causal_designs.md) — estimation under alternative identification designs and Bernoulli allocation policies.
 
 ## Module summary
 

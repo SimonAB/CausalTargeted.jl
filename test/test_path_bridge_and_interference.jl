@@ -254,6 +254,20 @@ end
         @test abs(res_unconf.direct_alpha1.estimate - true_de1) < 0.25
         @test abs(res_unconf.indirect.estimate - true_ie) < 0.25
 
+        # Extreme joint weights over- and underflow before normalisation.
+        # The two large homogeneous clusters never contribute to the opposite arm.
+        a_extreme = vcat(zeros(Int, 1_100), ones(Int, 1_100), [0, 1])
+        df_extreme = DataFrame(
+            A = a_extreme, Y = 1 .+ 2 .* a_extreme,
+            cluster = vcat(fill(1, 1_100), fill(2, 1_100), [3, 3]),
+        )
+        res_extreme = CausalTargeted.run_partial_interference(
+            df_extreme, :Y, :A; cluster = :cluster, allocation_probs = (0.01, 0.99),
+        )
+        @test res_extreme.direct_alpha0.estimate ≈ 2.0
+        @test res_extreme.direct_alpha1.estimate ≈ 2.0
+        @test isfinite(res_extreme.overall.se)
+
         # Input validation checks
         @test_throws ArgumentError CausalTargeted.run_partial_interference(
             df_unconf, :Y, :A; cluster = :cluster, allocation_probs = (0.0, 0.7),

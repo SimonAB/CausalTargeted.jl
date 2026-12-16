@@ -11,7 +11,7 @@
   recovers MNAR outcomes nor establishes causal identification.
 
 - Cross-fitted nuisances and SuperLearner stacks
-- LMTP / sequential LMTP / thin survival LMTP, δ-grids, planning, parallel execution, run metadata
+- LMTP, sequential and survival LMTP, δ-grids, planning, parallel execution, run metadata
 - **Repeated-outcome MSM** (`RepeatedOutcomeMSM` / `run_repeated_outcome_msm`):
   binary point treatment, several outcomes on the same units, joint IF
   covariance for unstructured ``τ(t)``
@@ -19,10 +19,11 @@
   `run_parametric_repeated_msm`): GLS projection onto `:constant`,
   `:linear_time`, `:factor_time`, custom ``τ`` designs, or
   `:mean_treatment_time` (`target=:mean`)
-- Sequential factor recodes via `SequentialPolicy.policies` (`DiscreteTreatmentPolicy`); mixed continuous/discrete `A_t` rejected
+- Sequential factor recodes and mixed continuous/categorical treatment histories via `SequentialPolicy.policies`
 - Sequential certificate bridges (`plan_sequential`, `sequential_spec_from_identification`)
-- Survival / event-time path (`SurvivalPolicy`, `run_survival_lmtp`; competing risks and factor `A_t` recodes deferred)
-- Domain transport weights (`domain_transport_weights`); policy choice (`choose_policy`)
+- Discrete-time survival and competing-risk cumulative incidence (`SurvivalPolicy`, `CompetingRiskSurvivalPolicy`, `run_survival_lmtp`) with continuous shifts or categorical recodes
+- Covariate-conditional DiD, domain transport weights and augmented estimates (`domain_transport_weights`, `run_transport_dr`), and policy choice (`choose_policy`)
+- Estimation under IV, front-door, proximal and partial-interference assumptions, and bounds under hidden confounding
 - Synthetic DGPs for **package** tests
 - Soft façades for mediation APIs (implementation in **CausalMediation.jl**)
 - Internal **`CausalTargeted.MediationSPI`** submodule (not exported at top level): semver-tracked low-level contract for `CausalMediation.jl` (design/factor helpers, density-ratio and clever-covariate primitives, parallel RNG helpers, hierarchical Gaussian VI/PSIS internals, and mediation synthetic DGPs)
@@ -113,8 +114,6 @@ These fitted coefficient variances are not added to EIF uncertainty.
 
 - Random-effects Super Learner as LMTP default (opt-in candidates may come later)
 - Silent replacement of MSM ``τ(t)`` by BLUP partial pooling
-- Mixed continuous/discrete sequential `A_t` (rejected, not a planned path)
-- Survival-time factor recodes (`SurvivalPolicy` + `policies`)
 - Nested discrete Super Learner as the LMTP classifier default (opt-in `nested_sl_candidate` only)
 - Automatic MNAR identification; Turing / RxInfer posterior imputation backends
   (Gaussian MAR nested MC ships as opt-in `impute_posterior`)

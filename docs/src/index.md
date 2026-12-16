@@ -78,6 +78,8 @@ Design notes:
 - **[Choosing an approach](orientation.md)** — match study design, exposure, outcome, and sample size to an estimator
 - **[Getting started](getting-started.md)** — executable walk-throughs (LMTP, mediation, sequential, missingness)
 - [Methods and literature](methods.md) — LMTP, Super Learner, positivity, sensitivity, outcome paths
+- [Treatment policies with event-time outcomes](tutorial-event-time.md) — survival, competing events, censoring, and mixed treatment histories
+- [Effects across cohorts, clusters and populations](tutorial-designs.md) — transport, policy adoption, interference, proxy designs, and sensitivity bounds
 - [Bayesian Gaussian & hierarchical estimation](bayesian.md) — conjugate Gaussian and clustered VI g-computation
 - [Bayesian logistic estimation (RxInfer)](bayesian_logistic.md) — approximate logistic inference and LRVB
 - [Missingness](missingness.md) — Observable policies, certificates, posterior imputation

@@ -106,7 +106,9 @@ function _dr_did_panel(
 
     w_ps = p_raw .* (1.0 .- p_raw)
     A_ps = (transpose(X) * (w_ps .* X)) ./ n
-    g_ps = vec(transpose(X) * (w0 .* (resid .- tau0))) ./ n
+    # The clipped odds are locally constant outside the interior.
+    active_ps = (clip .< p_raw) .& (p_raw .< 1.0 - clip)
+    g_ps = vec(transpose(X) * (active_ps .* w0 .* (resid .- tau0))) ./ n
     λ_ps = _did_safe_solve_sym(A_ps, g_ps)
     eta_gamma = -((G .- p_raw) .* (X * λ_ps))
 

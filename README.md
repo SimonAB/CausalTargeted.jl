@@ -329,7 +329,7 @@ This package provides Julia-native implementations of the following papers
 
 - Díaz Muñoz & van der Laan (2012). Population intervention causal effects based on stochastic interventions. *Biometrics*. [doi:10.1111/j.1541-0420.2011.01685.x](https://doi.org/10.1111/j.1541-0420.2011.01685.x) — `ShiftPolicy`
 - Díaz, Williams, Hoffman & Schenck (2023). Nonparametric causal effects based on longitudinal modified treatment policies. *JASA*. [doi:10.1080/01621459.2021.1955691](https://doi.org/10.1080/01621459.2021.1955691) — `run_lmtp_grid`, sequential LMTP
-- Díaz, Hoffman & Hejazi (2024). Causal survival analysis under competing risks using LMTPs. *Lifetime Data Analysis*. [doi:10.1007/s10985-023-09606-7](https://doi.org/10.1007/s10985-023-09606-7) — `run_survival_lmtp` (competing risks deferred)
+- Díaz, Hoffman & Hejazi (2024). Causal survival analysis under competing risks using LMTPs. *Lifetime Data Analysis*. [doi:10.1007/s10985-023-09606-7](https://doi.org/10.1007/s10985-023-09606-7) — `run_survival_lmtp` and `CompetingRiskSurvivalPolicy`
 - Rosenblum & van der Laan (2010). TMLE of MSM parameters. *IJB*. [doi:10.2202/1557-4679.1238](https://doi.org/10.2202/1557-4679.1238) — repeated-outcome MSM
 - van der Laan, Polley & Hubbard (2007); van der Laan & Rose (2011). Super Learner / TMLE — cross-fitted nuisances and targeting
 - Cinelli & Hazlett (2020). Making sense of sensitivity. *JRSS-B*. [doi:10.1111/rssb.12348](https://doi.org/10.1111/rssb.12348) — omitted-confounder diagnostics

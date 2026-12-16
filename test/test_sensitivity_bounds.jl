@@ -32,6 +32,7 @@
         @test b1.lower ≈ res.estimate atol = 1e-12
         @test b1.se_lower == b1.se_upper
         @test b1.se_lower > 0.0
+        @test b1.inference_status === :available
         @test (b1.upper - b1.ci_lower) ≈ (b1.ci_upper - b1.upper) atol = 1e-12
         @test b1.excludes_zero
 
@@ -84,6 +85,13 @@
         res_df_noadj = msb(df, :Y, :A, [:X]; lambdas = [1.0, 1.5, 2.0], adjust_outcome = false)
         @test res_df.bounds[1].lower == res_df.bounds[1].upper
         @test res_df.bounds[1].lower ≈ res_df_noadj.bounds[1].lower atol = 1e-12
+        @test all(b -> b.inference_status === :unaccounted_propensity_fit, res_df.bounds)
+        @test all(b -> isnan(b.se_lower) && ismissing(b.ci_excludes_zero), res_df.bounds)
+        @test res_df.ci_tipping_lambda === nothing
+        res_known_adjusted = msb(y, a, e_hat; lambdas = [1.0, 2.0], covariates = hcat(ones(n), x))
+        @test res_known_adjusted.bounds[1].inference_status === :available
+        @test res_known_adjusted.bounds[2].inference_status === :unaccounted_outcome_fit
+        @test isnan(res_known_adjusted.bounds[2].ci_upper)
         for k in 1:(length(res_df.bounds) - 1)
             @test res_df.bounds[k + 1].lower <= res_df.bounds[k].lower <= res_df.bounds[k].upper <= res_df.bounds[k + 1].upper
         end

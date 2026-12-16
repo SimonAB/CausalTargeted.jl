@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-16
+
+### Added
+
+- EIF standard errors and confidence intervals for continuous and mixed-regime `run_sequential_lmtp`, plus `run_survival_lmtp` EIF SEs, time-varying censoring hazards, discrete recodes, and `CompetingRiskSurvivalPolicy`.
+- Doubly robust covariate-conditional DiD (`run_did_2x2`, `run_did_staggered`) and covariate-conditional DR transportability (`run_transport_dr`).
+- Sensitivity and partial-identification bounds (`marginal_sensitivity_bounds`, `rosenbaum_gamma_bounds`, `manski_bounds`).
+- Identification-certified estimators for IV (`run_iv_estimator`), frontdoor (`run_frontdoor_estimator`), and proximal linear bridges (`run_proximal_gformula`), plus `plan_path_estimation` and partial interference (`run_partial_interference`).
+- Expanded Documenter tutorials and API reference (`tutorial-designs.md`, `tutorial-event-time.md`, `api/causal_designs.md`).
+
+### Changed
+
+- Require `CausalDynamics` `0.10.2` for `FrontdoorQuery`, `InstrumentalVariableQuery`, and `ProximalQuery`.
+
 ## [0.9.4] - 2026-12-15
 
 ### Added

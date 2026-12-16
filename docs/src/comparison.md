@@ -24,9 +24,9 @@ and care about small-*n* defaults and certificates on the estimate (use
 [CausalMediation.jl](https://simonab.github.io/CausalMediation.jl/dev/) for
 mediation grids).
 
-**Prefer lmtp / Ananke when** your pipeline is already R or Python end-to-end, or
-you need a specialised option (e.g. GPU Riesz nets, competing-risks survival LMTP)
-that we deliberately do not claim.
+The R `lmtp` and Python Ananke packages fit pipelines based in those languages.
+Compare their supported nuisance models and estimands with those in
+[Methods](methods.md).
 
 Stack overview:
 [ECOSYSTEM_COMPARISON.md](https://github.com/SimonAB/causal-dynamics-book/blob/main/packages/ECOSYSTEM_COMPARISON.md).
@@ -84,11 +84,11 @@ flowchart LR
   hundreds of units (see [Small-*n* checklist](small_n.md))
 - **Julia-native EIF grids** — no RCall on the estimation path
 
-## What we deliberately do not claim
+## Event-time estimands
 
-Full parity with every option in R `lmtp` / `crumble` (GPU Riesz nets, all
-mediation estimand flavours, competing-risks survival LMTP). Thin discrete-time
-survival LMTP is available (`SurvivalPolicy`). See [Methods](methods.md).
+The [event-time tutorial](tutorial-event-time.md) covers discrete-time
+event-free survival (`SurvivalPolicy`) and cumulative incidence under
+competing events (`CompetingRiskSurvivalPolicy`).
 
 The [CDCS book](https://simonab.github.io/causal-dynamics-book/) walks identify →
 estimate → display end to end.

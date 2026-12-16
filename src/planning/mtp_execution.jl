@@ -60,7 +60,7 @@ Keyword subset for [`run_sequential_lmtp`](@ref). Maps the last element of
 function _sequential_lmtp_kwargs(kwargs)
     allowed = (
         :delta, :folds, :learners, :learners_trt, :lower_q, :upper_q, :shift,
-        :policies, :rng, :baseline, :time_vary, :handle_missing, :trunc,
+        :policies, :rng, :baseline, :time_vary, :handle_missing, :trunc, :weight_truncation,
     )
     return _remap_longitudinal_kwargs(kwargs, allowed)
 end
@@ -71,11 +71,14 @@ end
 Keyword subset for [`run_survival_lmtp`](@ref), with the same `:deltas` → `:delta`
 and `:learners_outcome` → `:learners` fallbacks as `_sequential_lmtp_kwargs`.
 """
-function _survival_lmtp_kwargs(kwargs)
-    allowed = (
-        :delta, :folds, :learners, :lower_q, :upper_q, :shift, :rng,
-        :baseline, :time_vary, :censor, :horizon,
+function _survival_lmtp_kwargs(kwargs, estimand)
+    common = (
+        :delta, :folds, :learners, :learners_trt, :rng, :policies, :handle_missing,
+        :trunc, :weight_truncation,
     )
+    allowed = estimand isa SurvivalPolicy ?
+        (common..., :lower_q, :upper_q, :shift, :baseline, :time_vary, :censor, :horizon) :
+        common
     return _remap_longitudinal_kwargs(kwargs, allowed)
 end
 
@@ -174,18 +177,18 @@ function _execute_estimand_impl(
 end
 
 function _execute_estimand_impl(
-    estimand::SurvivalPolicy,
+    estimand::Union{SurvivalPolicy, CompetingRiskSurvivalPolicy},
     data::DataFrame;
     parallel::Bool,
     cache_nuisances::Bool,
     n_mc::Int,
     kwargs...,
 )
-    res = run_survival_lmtp(data, estimand; _survival_lmtp_kwargs(kwargs)...)
+    res = run_survival_lmtp(data, estimand; _survival_lmtp_kwargs(kwargs, estimand)...)
     lwr, upr = wald_ci(res.estimate, res.se)
     return DataFrame([(
         delta = res.delta,
-        estimand = "survival",
+        estimand = String(res.estimand),
         est = res.estimate,
         se = res.se,
         lwr = lwr,

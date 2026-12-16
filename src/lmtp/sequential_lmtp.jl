@@ -81,6 +81,8 @@ per-time `ratios`, `q_policy`, `q_observed`, `score`, `ratio_diagnostics`,
 `inference_status = :available`; `weight_truncation = true` reports
 `:truncated_weights`, and quantile-clamped continuous policies report
 `:unsupported_continuous_policy` with `NaN` SE and intervals.
+For entirely categorical sequences, the uncapped route retains `:ok` on
+success. A failed support check takes precedence over `:truncated_weights`.
 """
 function run_sequential_lmtp(
     data::DataFrame,
@@ -123,7 +125,7 @@ function run_sequential_lmtp(
         return with_missingness(_run_sequential_discrete_lmtp(
             data_clean, treatments, outcome, baseline, time_vary, discrete_pols, ipcw_w;
             folds = folds, learners = learners, learners_trt = learners_trt,
-            rng = rng, trunc = Float64(trunc),
+            rng = rng, trunc = Float64(trunc), weight_truncation = weight_truncation,
         ), miss.meta)
     end
     step_policies = isempty(pols) ? AbstractMTPPolicy[shift for _ in 1:T] : pols
@@ -694,8 +696,8 @@ end
 
 Fold-outer sequential regression with dummy-coded factor treatments and classification
 density ratios at each time. Every backward regression within a fold uses nuisance
-targets constructed exclusively from that fold's training rows. Mixed continuous and
-discrete `A_t` is rejected upstream.
+targets constructed exclusively from that fold's training rows. Mixed sequences use
+`_run_sequential_continuous_or_mixed_lmtp`.
 """
 function _run_sequential_discrete_lmtp(
     data_clean::DataFrame,
@@ -710,9 +712,10 @@ function _run_sequential_discrete_lmtp(
     learners_trt,
     rng::AbstractRNG,
     trunc::Float64,
+    weight_truncation::Bool,
 )
     T = length(treatments)
-    trunc >= 1 || throw(ArgumentError("sequential discrete truncation must be ≥ 1"))
+    !weight_truncation || trunc >= 1 || throw(ArgumentError("sequential discrete truncation must be ≥ 1"))
     analysis = copy(data_clean)
     for trt in treatments
         analysis[!, trt] = _factorise_treatment(analysis[!, trt])
@@ -789,7 +792,7 @@ function _run_sequential_discrete_lmtp(
             ratios[t][test_idx] .= _ratio_from_discrete_classifier(
                 clf, a_nat[t][test_idx],
                 policy_design[t][test_idx, :], levels;
-                trunc = trunc, mtp = policies[t].mtp,
+                trunc = trunc, mtp = policies[t].mtp, weight_truncation = weight_truncation,
                 a_policy = a_pol[t][test_idx],
                 support_mask = _discrete_policy_support(
                     a_nat[t][test_idx], W0[test_idx, :], policies[t];
@@ -806,12 +809,12 @@ function _run_sequential_discrete_lmtp(
     pos = _sequential_discrete_positivity(a_nat, a_pol)
     n_changed = sum(t -> count(string.(a_nat[t]) .!= string.(a_pol[t])), 1:T)
     summary = _summarise_sequential_score(score, ipcw_w, n, T)
-    if !pos.ok
+    if !pos.ok || weight_truncation
         summary = merge(summary, (
             se = NaN,
             ci_lower = NaN,
             ci_upper = NaN,
-            inference_status = :positivity_violation,
+            inference_status = !pos.ok ? :positivity_violation : :truncated_weights,
         ))
     end
     return merge(summary, (;
@@ -901,36 +904,6 @@ function _sequential_discrete_positivity(a_nat, a_pol)
         n_observed_levels = map(p -> p.n_observed_levels, parts),
         n_policy_levels = map(p -> p.n_policy_levels, parts),
         times = parts,
-    )
-end
-
-"""
-    _summarise_sequential_influence(Q, ic, ipcw_w, n, T, delta) -> NamedTuple
-
-Aggregate sequential numeric path: if `ic` is non-zero, use `weighted_influence_summary(ic, ipcw_w)` when IPCW is
-active, else `mean(ic)`; otherwise use a weighted or unweighted mean of terminal `Q`. Always reports
-`:unsupported_continuous_policy` and `NaN` SE or limits (continuous clamp path).
-"""
-function _summarise_sequential_influence(Q, ic, ipcw_w, n::Int, T::Int, delta)
-    if any(!=(0.0), ic)
-        if _uses_ipcw_weights(ipcw_w)
-            s = weighted_influence_summary(ic, ipcw_w)
-            est = s.estimate
-        else
-            est = mean(ic)
-        end
-    else
-        est = _uses_ipcw_weights(ipcw_w) ? transport_weighted_mean(Q, ipcw_w) : mean(Q)
-    end
-    return (
-        estimate = est,
-        se = NaN,
-        ci_lower = NaN,
-        ci_upper = NaN,
-        inference_status = :unsupported_continuous_policy,
-        n = n,
-        times = T,
-        delta = delta,
     )
 end
 

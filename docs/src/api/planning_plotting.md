@@ -33,6 +33,14 @@ plan_sequential
 sequential_spec_from_identification
 ```
 
+## Path certificates and observed-grid estimation
+
+```@docs
+PathEstimationPlan
+plan_path_estimation
+execute_path_plan
+```
+
 ## MTP planning, execution & settings
 
 ```@docs

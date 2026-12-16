@@ -159,7 +159,7 @@
             df, [:A1, :A2], :Y;
             baseline = [:W],
             time_vary = [Symbol[], [:L1]],
-            policies = [policy],
+            policies = [policy], weight_truncation = false,
             folds = 3,
             learners = (:glm, :mean),
             rng = StableRNG(72),
@@ -226,6 +226,12 @@
         @test length(est.policies) == 2
         grid = execute_estimand(est, df; folds = 2, rng = StableRNG(77), metadata = true)
         @test isfinite(only(grid.est))
+        @test only(grid.inference_status) == :truncated_weights
+        @test all(isnan, (only(grid.se), only(grid.lwr), only(grid.upr)))
+        uncapped = execute_estimand(est, df; folds = 2, rng = StableRNG(77),
+            weight_truncation = false, trunc = 1.0)
+        @test only(uncapped.inference_status) == :ok
+        @test isfinite(only(uncapped.se))
         @test only(grid.meta_density_ratio) == "classification"
         @test only(grid.meta_engine) == "sequential_lmtp"
 

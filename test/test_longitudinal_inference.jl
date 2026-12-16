@@ -23,7 +23,7 @@ using Test
         df, [:A1, :A2], :Y;
         baseline = [:W], time_vary = [Symbol[], [:L1]],
         policies = [identity_policy, identity_policy], folds = 3,
-        learners = (:glm, :mean), rng = StableRNG(902),
+        learners = (:glm, :mean), rng = StableRNG(902), weight_truncation = false,
     )
     @test identity_fit.estimate ≈ mean(Y) atol = 1e-8
     @test identity_fit.se ≈ std(Y) / sqrt(n) atol = 1e-8
@@ -36,7 +36,7 @@ using Test
         DataFrame(; W, A1, Y), [:A1], :Y;
         baseline = [:W], time_vary = [Symbol[]],
         policies = [identity_policy], folds = 3,
-        learners = (:glm, :mean), rng = StableRNG(913),
+        learners = (:glm, :mean), rng = StableRNG(913), weight_truncation = false,
     )
     @test t1.estimate ≈ mean(Y) atol = 1e-8
     @test t1.se ≈ std(Y) / sqrt(n) atol = 1e-8
@@ -52,7 +52,7 @@ using Test
         df, [:A1, :A2], :Y;
         baseline = [:W], time_vary = [Symbol[], [:L1]],
         policies = [identity_policy, policy_t2], folds = 3,
-        learners = (:glm, :mean), rng = StableRNG(903),
+        learners = (:glm, :mean), rng = StableRNG(903), weight_truncation = false,
     )
     @test fit_t2_only.inference_status == :ok
     @test abs(fit_t2_only.estimate - oracle) < 0.24

@@ -124,7 +124,7 @@
         add_edge!(g, 2, 3)
         res = identify(g, TotalEffectQuery(2, 3))
         cert = identification_certificate(res, :X, :Y; adjustment = [:Z])
-        d = certificate_dict(cert)
+        d = CausalTargeted.certificate_dict(cert)
         @test d["id_identifiable"] == true
         @test d["id_identification_status"] == string(res.identification_status)
         @test d["id_strategy"] == string(res.strategy)

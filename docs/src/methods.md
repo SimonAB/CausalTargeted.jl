@@ -36,7 +36,7 @@ treatment policies* (MTPs) shift or otherwise transform the *natural* value of t
 | Point treatment, repeated outcomes (joint ``Σ``) | Rosenblum & van der Laan (2010), *IJB* ([doi](https://doi.org/10.2202/1557-4679.1238)) | `run_repeated_outcome_msm`, `msm_contrast` |
 | Parametric treatment×time MSM | Rosenblum & van der Laan (2010), *IJB* ([doi](https://doi.org/10.2202/1557-4679.1238)) | `run_parametric_repeated_msm`, `ParametricRepeatedOutcomeMSM` |
 | Software companion (R) | Williams & Díaz (2023), *Observational Studies* ([link](https://muse.jhu.edu/article/883479)) | `lmtp` companion; Julia APIs differ |
-| Discrete-time survival / event-time LMTP | Díaz, Hoffman & Hejazi (2024), *Lifetime Data Analysis* ([doi](https://doi.org/10.1007/s10985-023-09606-7)) | `SurvivalPolicy`, `run_survival_lmtp` (competing risks deferred) |
+| Discrete-time survival / event-time LMTP | Díaz, Hoffman & Hejazi (2024), *Lifetime Data Analysis* ([doi](https://doi.org/10.1007/s10985-023-09606-7)) | `SurvivalPolicy`, `CompetingRiskSurvivalPolicy`, `run_survival_lmtp` |
 
 **Point-treatment continuous MTP.** `run_lmtp_grid` estimates a δ-indexed curve under a
 user-chosen `ShiftPolicy`, with cross-fitted outcome and treatment nuisances and optional
@@ -89,8 +89,9 @@ fig
 practical recursive outcome regression with a TMLE-style correction at ``t = 1``, following the
 sequential identification strategy of Díaz et al. (2023). Numeric `A_t` share an additive
 `ShiftPolicy`. Categorical `A_t` take per-time `DiscreteTreatmentPolicy` values in `policies`
-(dummy-coded Q; Díaz–Williams classification ratio at ``t = 1``). Mixed continuous/discrete
-treatments are rejected. Pair with CausalDynamics
+(dummy-coded outcome regressions and classifier-based ratios). Mixed continuous
+and categorical treatments take one policy per occasion, with Gaussian ratios
+for continuous occasions. Pair with CausalDynamics
 `TemporalEffectQuery` + `unroll_temporal_dag` → `identify`, then
 `sequential_spec_from_identification` / `plan_sequential` (or
 `sequential_identification_certificate`) so estimation carries an explicit ID certificate.
@@ -104,12 +105,14 @@ Latent/filter outputs enter via CausalDynamics `ObservationBridge` /
 `panel_from_latent_series` before the same sequential path.
 
 **Discrete-time survival / event-time LMTP.** `SurvivalPolicy` / `run_survival_lmtp`
-estimate event-free probability at a horizon under a common MTP shift on
-time-ordered treatments, with at-risk sequential regression and optional thin
-IPCW for censoring. Pair with CausalDynamics `TemporalEffectQuery` (outcome =
-event-free indicator at the horizon) and `survival_identification_certificate`.
-Competing risks remain out of scope. Synthetic gate:
-`simulate_discrete_survival_mtp`.
+estimate event-free probability at a horizon under a continuous shift or discrete
+recode on time-ordered treatments. Use `CompetingRiskSurvivalPolicy` for primary
+event cumulative incidence in the presence of a competing event. Both paths
+use at-risk sequential regression and can estimate time-varying right-censoring
+probabilities. Pair event-free survival with CausalDynamics `TemporalEffectQuery`
+and `survival_identification_certificate`. See the [event-time tutorial](tutorial-event-time.md)
+for the distinction between competing events and censoring and the conditions for
+score-based uncertainty.
 
 **Repeated outcomes under a static treatment.** When treatment is fixed once and
 the same response is measured at several times (wide `Y1…YT`),
@@ -150,9 +153,13 @@ the fitted random-effects structure; it is separate from g-computation's
 coefficient uncertainty. Requires the optional extension dependencies. Stress:
 [`docs/stress/mmrm_stress.qmd`](https://github.com/SimonAB/CausalTargeted.jl/blob/main/docs/stress/mmrm_stress.qmd).
 
-**Transport weights.** `domain_transport_weights` / `transport_weighted_mean` provide
-marginal IPTW-style domain reweighting after a CausalDynamics `TransportQuery`
-certificate. **Decision.** `choose_policy` evaluates labelled `Estimand`s with
+**Transport weights.** `domain_transport_weights` and `transport_weighted_mean`
+provide marginal domain reweighting. `run_transport_dr` estimates the target
+ATE with covariate-conditional outcome and weighting models. See the
+[study-design tutorial](tutorial-designs.md) for assumptions and an executable
+synthetic transport example. [Dahabreh et al. (2020)](https://doi.org/10.1002/sim.8426)
+
+**Decision.** `choose_policy` evaluates labelled `Estimand`s with
 `execute_estimand` and returns a `PolicyChoice` (max/min scalar TE).
 
 ## Targeted learning, Super Learner, and cross-fitting
@@ -247,9 +254,11 @@ restricted to documented regular policy classes. No small-*n* default selects
 a cap by minimising the empirical variance alone.
 The multiplier helper centres columns internally, but resampling cannot repair a
 biased or incomplete score. Continuous point-intervention contrasts return
-unavailable inferential SEs. Discrete sequential LMTP uses the full cumulative-ratio one-step score;
-continuous sequential/survival routes preserve point fits but report unavailable
-uncertainty until their policy and full score contract are supported.
+unavailable inferential SEs. Sequential and survival LMTP use cumulative
+density-ratio one-step scores. The continuous, mixed and survival runners
+report whether the policy and weight configuration support ordinary
+score-based uncertainty through `inference_status`. See the
+[event-time tutorial](tutorial-event-time.md) and the relevant docstrings.
 Mean-imputed covariates and missingness indicators are preprocessing, rather
 than a general causal recovery method. Grid fits that actually impute covariates
 retain point estimates but report `:unsupported_covariate_imputation` and
@@ -717,8 +726,8 @@ See the [Small-*n* checklist](small_n.md).
 
 ## What we deliberately do *not* claim
 
-- Full parity with every option in R `lmtp` / `crumble` (GPU Riesz nets, all mediation
-  estimand flavours, competing-risks survival LMTP).
+- Full parity with every option in R `lmtp` / `crumble` (GPU Riesz nets and all
+  mediation estimand flavours).
 - That tipping-point / partial-*R*² helpers replace design-based identification.
 - That Super Learner at *n* ≈ 30 recovers oracle rates—diagnostics exist precisely because
   they often do not.

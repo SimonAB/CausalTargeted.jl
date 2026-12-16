@@ -23,7 +23,6 @@ Wide data layout (one row per unit):
 - Díaz, I., Williams, N., Hoffman, K. L., & Schenck, E. J. (2023). Nonparametric
   causal effects based on longitudinal modified treatment policies. *JASA*,
   118(542), 846–857.
-- Díaz, I., et al. (2024). Survival LMTP EIF, *Biometrika*, doi:10.1093/biomet/asad044
 """
 
 function _resolve_survival_censor(censor::Vector{Symbol}, censoring::Vector{Symbol})
@@ -233,9 +232,6 @@ function CompetingRiskSurvivalPolicy(;
 end
 
 estimand_engine(::CompetingRiskSurvivalPolicy) = :survival_lmtp
-
-_estimand_fields(e::CompetingRiskSurvivalPolicy) =
-    (first(e.treatments), e.events[e.horizon], e.baseline, Symbol[])
 
 """
     _at_risk_mask(data, surv, t) -> BitVector
@@ -614,9 +610,16 @@ function _run_survival_lmtp_core(
         end
     end
 
-    outcome_schemas = [fit_covariate_schema(schema_df, censor_histories[t]) for t in 1:h]
+    outcome_schemas = is_discrete ?
+        [fit_covariate_schema(schema_df, history) for history in censor_histories] : CovariateSchema[]
     policy_schemas = [fit_covariate_schema(schema_df, policy_histories[t]) for t in 1:h]
-    censor_schemas = [fit_covariate_schema(schema_df, censor_histories[t]) for t in 1:h]
+    censor_schemas = if isempty(resolved_censor)
+        CovariateSchema[]
+    elseif is_discrete
+        outcome_schemas
+    else
+        [fit_covariate_schema(schema_df, history) for history in censor_histories]
+    end
 
     fold_sets = crossfit_indices(n, folds, rng)
     Q_policy = [zeros(n) for _ in 1:h]
@@ -791,25 +794,22 @@ function _run_survival_lmtp_core(
     score = copy(Q_policy[1])
     cum_trt_ratio = ones(n)
     cum_cens_surv = ones(n)
-    for t in 1:h
-        cum_trt_ratio .*= r_trt[t]
-        cum_cens_surv .*= p_uncensor[t]
-        cens_inv = ifelse.(uncensored_by[t], 1.0 ./ max.(cum_cens_surv, eps(Float64)), 0.0)
-        if weight_truncation && !isempty(resolved_censor)
-            pos_c = cens_inv .> 0.0
-            if any(pos_c)
-                cens_inv[pos_c] .= min.(cens_inv[pos_c], trunc)
-            end
-        end
-        r_surv_t = cum_trt_ratio .* cens_inv
-        if weight_truncation
-            pos_r = r_surv_t .> 0.0
-            if any(pos_r)
-                r_surv_t[pos_r] .= min.(r_surv_t[pos_r], trunc)
-            end
-        end
+    @inbounds for t in 1:h
         m_next = t == h ? profile.terminal_y : Q_policy[t + 1]
-        score .+= r_surv_t .* Float64.(profile.at_risk_enter[t]) .* (m_next .- Q_observed[t])
+        for i in eachindex(score)
+            profile.at_risk_enter[t][i] && uncensored_by[t][i] || continue
+            cum_trt_ratio[i] *= r_trt[t][i]
+            cum_cens_surv[i] *= p_uncensor[t][i]
+            cens_inv = 1.0 / max(cum_cens_surv[i], eps(Float64))
+            if weight_truncation && !isempty(resolved_censor)
+                cens_inv = min(cens_inv, trunc)
+            end
+            ratio = cum_trt_ratio[i] * cens_inv
+            if weight_truncation
+                ratio = min(ratio, trunc)
+            end
+            score[i] += ratio * (m_next[i] - Q_observed[t][i])
+        end
     end
 
     positivity = if is_discrete
@@ -884,8 +884,8 @@ end
     run_survival_lmtp(data, policy::CompetingRiskSurvivalPolicy; ...) -> NamedTuple
 
 Cross-fitted sequential survival LMTP estimator with time-varying censoring
-hazards and the Díaz et al. (2024, *Biometrika*, doi:10.1093/biomet/asad044)
-survival EIF.
+hazards and a one-step score based on Díaz, Hoffman & Hejazi
+(2024, *Lifetime Data Analysis*, doi:10.1007/s10985-023-09606-7).
 
 Supports continuous shifts (`ShiftPolicy` or fixed-bound policies such as
 `SmoothBoundedLogitShiftPolicy`, `FeasibleAdditiveShiftPolicy`, and

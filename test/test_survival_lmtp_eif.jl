@@ -380,6 +380,15 @@ end
         @test res_cr.ci_lower < res_cr.estimate < res_cr.ci_upper
         @test abs(res_cr.estimate - ψ_cif_true) < 0.06
 
+        grid_cr = execute_estimand(
+            cr_est, df; metadata = false, folds = 2, learners = SMALL_N_SL_LEARNERS,
+            weight_truncation = false, rng = StableRNG(302),
+        )
+        @test only(grid_cr.estimand) == "competing_risk_survival"
+        @test only(grid_cr.inference_status) === :available
+        @test only(grid_cr.est) ≈ res_cr.estimate
+        @test only(grid_cr.se) ≈ res_cr.se
+
         # Incident event indicator layout matches cumulative layout
         cr_inc = _CompetingRiskSurvivalPolicy(
             [:A1, :A2], [:E1_inc, :E2_inc], [:D1_inc, :D2_inc], [:W];

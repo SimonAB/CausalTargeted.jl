@@ -45,6 +45,7 @@ pool_lmtp_grids
 ```@docs
 domain_transport_weights
 transport_weighted_mean
+run_transport_dr
 ```
 
 ## Positivity & sensitivity analysis
@@ -58,4 +59,7 @@ tipping_point_bias
 partial_r2_calibration
 sensitivity_report
 sensitivity_markdown
+marginal_sensitivity_bounds
+rosenbaum_gamma_bounds
+manski_bounds
 ```

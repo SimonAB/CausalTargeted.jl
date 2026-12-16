@@ -27,6 +27,8 @@ makedocs(
         "Tutorials" => [
             "Estimate a continuous exposure shift" => "tutorial-policy.md",
             "Incomplete & irregular follow-up" => "tutorial-observation.md",
+            "Treatment policies with event-time outcomes" => "tutorial-event-time.md",
+            "Effects across cohorts, clusters and populations" => "tutorial-designs.md",
             "Longitudinal prediction-powered inference" => "ppi.md",
         ],
         "Guides" => [
@@ -46,6 +48,7 @@ makedocs(
             "Super Learner & schemas" => "api/super_learner.md",
             "Missingness & diagnostics" => "api/diagnostics_missingness.md",
             "Planning, certificates & plotting" => "api/planning_plotting.md",
+            "Instruments, front-door, proximal & interference" => "api/causal_designs.md",
         ],
         "Architecture & Validation" => [
             "Ecosystem comparison" => "comparison.md",

@@ -786,10 +786,11 @@ res_h = run_two_part_discrete_lmtp_contrast(
 
 ## 11. Discrete-time survival (`run_survival_lmtp`)
 
-Implements discrete-time event-free survival estimation under a longitudinal
-modified treatment policy (Díaz, Hoffman & Hejazi, 2024; competing risks
-deferred). Each wave records a continuous exposure (`A1`, `A2`) and an
-event-free indicator (`S1`, `S2`, where `1` means still alive).
+This example estimates discrete-time event-free survival under a longitudinal
+modified treatment policy. Each wave records a continuous exposure (`A1`,
+`A2`) and an event-free indicator (`S1`, `S2`, where `1` means still alive).
+See the [event-time tutorial](tutorial-event-time.md) for cumulative incidence
+with a competing event. [Díaz, Hoffman & Hejazi (2024)](https://doi.org/10.1007/s10985-023-09606-7)
 
 ```@example surv-walk
 using CausalTargeted, DataFrames, StableRNGs

@@ -114,6 +114,7 @@ SequentialPolicy
 run_sequential_lmtp
 sequential_identification_certificate
 SurvivalPolicy
+CompetingRiskSurvivalPolicy
 run_survival_lmtp
 survival_identification_certificate
 ```

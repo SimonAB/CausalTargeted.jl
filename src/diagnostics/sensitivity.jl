@@ -343,27 +343,35 @@ function _msm_arm_bounds(
 end
 
 """
-    marginal_sensitivity_bounds(y, a, e_hat; lambdas=[1.0, 1.25, 1.5, 2.0], level=0.95, covariates=nothing) -> NamedTuple
+    marginal_sensitivity_bounds(y, a, e_hat; lambdas=[1.0, 1.25, 1.5, 2.0], level=0.95, covariates=nothing, propensity_known=true) -> NamedTuple
 
-Compute sharp Marginal Sensitivity Model (MSM) bounds on the Average Treatment
-Effect ``\\mathbb{E}[Y^1 - Y^0]`` under the odds-ratio unmeasured confounding bound
+Compute quantile-based outer bounds on the Average Treatment Effect
+``\\mathbb{E}[Y^1 - Y^0]`` under the Marginal Sensitivity Model odds-ratio bound
 
 ```math
 \\Lambda^{-1} \\le \\frac{e(X, U) / (1 - e(X, U))}{e(X) / (1 - e(X))} \\le \\Lambda
 ```
 
-using the Dorn & Guo (2023) closed-form quantile-balancing representation at
-quantile ``\\tau = \\Lambda / (1 + \\Lambda)`` (upper bound) and ``1 - \\tau``
-(lower bound), with Hájek IPW normalisation, asymptotic influence-function
-standard errors, and Imbens–Manski (2004) confidence intervals.
+using a pooled weighted quantile at ``\\tau = \\Lambda / (1 + \\Lambda)``
+(upper bound) and ``1 - \\tau`` (lower bound), with Hájek IPW normalisation.
+Dorn & Guo (2023) give sharp population bounds using the conditional outcome
+quantiles. The pooled approximation is sharp when its quantile model is correct.
 
 At ``\\Lambda = 1.0``, `lower` and `upper` coincide exactly with the unconfounded
 Hájek IPW ATE estimate. When `covariates` (a design matrix) is supplied, arm
 outcomes are cross-fitted linear-residualised prior to quantile estimation while
-preserving exact finite-sample monotonicity in ``\\Lambda``.
+preserving finite-sample monotonicity in ``\\Lambda``.
+
+With known propensities and regular pooled quantiles, pointwise Imbens–Manski
+intervals for the relaxed bounds use asymptotic score-based standard errors.
+Set `propensity_known=false` for fitted propensities. Each row reports
+`inference_status` as `:available`, `:unaccounted_propensity_fit`, or
+`:unaccounted_outcome_fit`. The latter two statuses return `NaN` for standard
+errors and limits, and `missing` for `ci_excludes_zero`. Outcome adjustment does
+not enter the estimator at ``\\Lambda = 1``, so it does not gate uncertainty there.
 
 Returns a `NamedTuple` with fields:
-- `bounds`: vector of `NamedTuple`s `(lambda, lower, upper, ci_lower, ci_upper, se_lower, se_upper, excludes_zero, ci_excludes_zero)`
+- `bounds`: vector of `NamedTuple`s containing the bounds, uncertainty fields, and `inference_status`
 - `estimate`: unconfounded Hájek IPW ATE estimate (``\\Lambda = 1``)
 - `tipping_lambda`: smallest tested ``\\Lambda`` whose bound interval `[lower, upper]` includes `0`, or `nothing`
 - `ci_tipping_lambda`: smallest tested ``\\Lambda`` whose confidence interval `[ci_lower, ci_upper]` includes `0`, or `nothing`
@@ -373,7 +381,7 @@ Returns a `NamedTuple` with fields:
 
 - Tan (2006), *Biometrika* 93(4), 901–914
 - Kallus & Zhou (2021), *Management Science* 67(1), 401–421
-- Dorn & Guo (2023), *JASA* 118(544), 2553–2565, DOI `10.1080/01621459.2022.2126362`
+- Dorn & Guo (2023), *JASA* 118(544), 2645–2657, DOI `10.1080/01621459.2022.2069572`
 - Imbens & Manski (2004), *Econometrica* 72(6), 1845–1857
 """
 function marginal_sensitivity_bounds(
@@ -383,6 +391,7 @@ function marginal_sensitivity_bounds(
     lambdas::AbstractVector{<:Real} = [1.0, 1.25, 1.5, 2.0],
     level::Real = 0.95,
     covariates::Union{Nothing, AbstractMatrix{<:Real}} = nothing,
+    propensity_known::Bool = true,
 )
     n = length(y)
     n > 0 || throw(ArgumentError("Outcome vector `y` must be non-empty."))
@@ -451,18 +460,27 @@ function marginal_sensitivity_bounds(
         lower = b1.mu_lower - b0.mu_upper
         upper = b1.mu_upper - b0.mu_lower
 
-        psi_l = b1.psi_lower .- b0.psi_upper
-        psi_u = b1.psi_upper .- b0.psi_lower
-
-        se_lower = sqrt(sum(abs2, psi_l) / denom)
-        se_upper = sqrt(sum(abs2, psi_u) / denom)
-
-        c_im = _imbens_manski_critical_value(upper - lower, se_lower, se_upper, lvl)
-        ci_lower = lower - c_im * se_lower
-        ci_upper = upper + c_im * se_upper
+        inference_status = if !propensity_known
+            :unaccounted_propensity_fit
+        elseif covariates !== nothing && lam > 1.0
+            :unaccounted_outcome_fit
+        else
+            :available
+        end
+        if inference_status === :available
+            # The two arms have disjoint non-zero influence contributions.
+            se_lower = sqrt((sum(abs2, b1.psi_lower) + sum(abs2, b0.psi_upper)) / denom)
+            se_upper = sqrt((sum(abs2, b1.psi_upper) + sum(abs2, b0.psi_lower)) / denom)
+            c_im = _imbens_manski_critical_value(upper - lower, se_lower, se_upper, lvl)
+            ci_lower = lower - c_im * se_lower
+            ci_upper = upper + c_im * se_upper
+            ci_excludes_zero = (ci_lower > 0.0) || (ci_upper < 0.0)
+        else
+            se_lower = se_upper = ci_lower = ci_upper = NaN
+            ci_excludes_zero = missing
+        end
 
         excludes_zero = (lower > 0.0) || (upper < 0.0)
-        ci_excludes_zero = (ci_lower > 0.0) || (ci_upper < 0.0)
 
         push!(rows, (
             lambda = lam,
@@ -474,11 +492,12 @@ function marginal_sensitivity_bounds(
             se_upper = se_upper,
             excludes_zero = excludes_zero,
             ci_excludes_zero = ci_excludes_zero,
+            inference_status = inference_status,
         ))
     end
 
     tip_idx = findfirst(r -> !r.excludes_zero, rows)
-    ci_tip_idx = findfirst(r -> !r.ci_excludes_zero, rows)
+    ci_tip_idx = findfirst(r -> r.ci_excludes_zero === false, rows)
 
     return (
         bounds = rows,
@@ -494,6 +513,7 @@ end
 
 DataFrame convenience method that fits logistic propensity scores for `treatment`
 on `covariates` using `GLM` and delegates to [`marginal_sensitivity_bounds`](@ref).
+Returns point bounds with `:unaccounted_propensity_fit` status.
 """
 function marginal_sensitivity_bounds(
     data::AbstractDataFrame,
@@ -551,6 +571,7 @@ function marginal_sensitivity_bounds(
         lambdas = lambdas,
         level = level,
         covariates = adjust_outcome ? X_mat : nothing,
+        propensity_known = false,
     )
 end
 

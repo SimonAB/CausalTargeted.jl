@@ -19,7 +19,7 @@ package docs stay aligned. Prefer DOIs when citing externally.
 
 - Williams, N. T., & Díaz, I. (2023). lmtp: An R package for estimating the causal effects of modified treatment policies. *Observational Studies*. [muse.jhu.edu/article/883479](https://muse.jhu.edu/article/883479) — key `williams2023lmtp`
 
-- Díaz, I., Hoffman, K. L., & Hejazi, N. S. (2024). Causal survival analysis under competing risks using longitudinal modified treatment policies. *Lifetime Data Analysis*, *30*, 213–236. [doi:10.1007/s10985-023-09606-7](https://doi.org/10.1007/s10985-023-09606-7) — key `diaz2024survival` (`SurvivalPolicy` / `run_survival_lmtp`; competing risks deferred)
+- Díaz, I., Hoffman, K. L., & Hejazi, N. S. (2024). Causal survival analysis under competing risks using longitudinal modified treatment policies. *Lifetime Data Analysis*, *30*, 213–236. [doi:10.1007/s10985-023-09606-7](https://doi.org/10.1007/s10985-023-09606-7) — key `diaz2024survival` (`SurvivalPolicy`, `CompetingRiskSurvivalPolicy`, `run_survival_lmtp`)
 
 - Rosenblum, M., & van der Laan, M. J. (2010). Targeted Maximum Likelihood Estimation of the Parameter of a Marginal Structural Model. *The International Journal of Biostatistics*, *6*(2). [doi:10.2202/1557-4679.1238](https://doi.org/10.2202/1557-4679.1238) — key `rosenblum2010msm` (`run_repeated_outcome_msm` / `run_parametric_repeated_msm`)
 
@@ -77,7 +77,33 @@ package docs stay aligned. Prefer DOIs when citing externally.
 
 - Rosenbaum, P. R. (2002). *Observational Studies* (2nd ed.). Springer. — key `rosenbaum2002observational`
 
+- Dorn, J., & Guo, K. (2023). Sharp sensitivity analysis for inverse propensity weighting via quantile balancing. *Journal of the American Statistical Association*, *118*(544), 2645–2657. [doi:10.1080/01621459.2022.2069572](https://doi.org/10.1080/01621459.2022.2069572)
+
+- Imbens, G. W., & Manski, C. F. (2004). Confidence intervals for partially identified parameters. *Econometrica*, *72*(6), 1845–1857. [doi:10.1111/j.1468-0262.2004.00555.x](https://doi.org/10.1111/j.1468-0262.2004.00555.x)
+
+- Manski, C. F. (2003). *Partial Identification of Probability Distributions*. Springer. [doi:10.1007/b97478](https://doi.org/10.1007/b97478) — key `manski2003partial`
+
 - Imai, K., Keele, L., & Yamamoto, T. (2010). Identification, inference, and sensitivity analysis for causal mediation effects. *Statistical Science*, *25*(1), 51–71. — key `imai2010identification`
+
+## Cohort comparisons, transport and alternative study designs
+
+- Sant’Anna, P. H. C., & Zhao, J. (2020). Doubly robust difference-in-differences estimators. *Journal of Econometrics*, *219*(1), 101–122. [doi:10.1016/j.jeconom.2020.06.003](https://doi.org/10.1016/j.jeconom.2020.06.003)
+
+- Callaway, B., & Sant’Anna, P. H. C. (2021). Difference-in-differences with multiple time periods. *Journal of Econometrics*, *225*(2), 200–230. [doi:10.1016/j.jeconom.2020.12.001](https://doi.org/10.1016/j.jeconom.2020.12.001)
+
+- Dahabreh, I. J., Robertson, S. E., Steingrimsson, J. A., Stuart, E. A., & Hernán, M. A. (2020). Extending inferences from a randomized trial to a new target population. *Statistics in Medicine*, *39*(14), 1999–2014. [doi:10.1002/sim.8426](https://doi.org/10.1002/sim.8426) — key `dahabreh2019extending`
+
+- Hudgens, M. G., & Halloran, M. E. (2008). Toward causal inference with interference. *Journal of the American Statistical Association*, *103*(482), 832–842. [doi:10.1198/016214508000000292](https://doi.org/10.1198/016214508000000292)
+
+- Liu, L., Hudgens, M. G., & Becker-Dreps, S. (2016). On inverse probability-weighted estimators in the presence of interference. *Biometrika*, *103*(4), 829–842. [doi:10.1093/biomet/asw047](https://doi.org/10.1093/biomet/asw047)
+
+- Angrist, J. D., Imbens, G. W., & Rubin, D. B. (1996). Identification of causal effects using instrumental variables. *Journal of the American Statistical Association*, *91*(434), 444–455. [doi:10.1080/01621459.1996.10476902](https://doi.org/10.1080/01621459.1996.10476902) — key `angrist1994identification`
+
+- Pearl, J. (1995). Causal diagrams for empirical research. *Biometrika*, *82*(4), 669–688. [doi:10.1093/biomet/82.4.669](https://doi.org/10.1093/biomet/82.4.669)
+
+- Fulcher, I. R., Shpitser, I., Marealle, S., & Tchetgen Tchetgen, E. J. (2020). Robust inference on population indirect causal effects: the generalized front door criterion. *Journal of the Royal Statistical Society: Series B*, *82*(1), 199–214. [Full text](https://pmc.ncbi.nlm.nih.gov/articles/PMC7845925/)
+
+- Tchetgen Tchetgen, E. J., Ying, A., Cui, Y., Shi, X., & Miao, W. (2024). An introduction to proximal causal inference. *Statistical Science*, *39*(3), 375–390. [doi:10.1214/23-STS911](https://doi.org/10.1214/23-STS911)
 
 ## Structural identification (upstream: CausalDynamics)
 

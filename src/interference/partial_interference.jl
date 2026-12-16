@@ -77,20 +77,33 @@ function _fit_partial_interference_propensity(
 end
 
 function _hajek_cluster_mean_ic(
-    N::Vector{Float64},
-    D::Vector{Float64},
+    log_weights::AbstractVector{Float64},
+    outcome_contributions::AbstractVector{Float64},
+    fractions::AbstractVector{Float64},
     S::Matrix{Float64},
     S_tilde::Matrix{Float64},
     I_theta_inv::Matrix{Float64},
     label::AbstractString,
 )
-    K = length(N)
-    D_bar = mean(D)
-    D_bar > 0.0 || throw(ArgumentError(
+    K = length(log_weights)
+    log_scale = -Inf
+    for k in eachindex(log_weights)
+        if fractions[k] > 0.0
+            log_scale = max(log_scale, log_weights[k])
+        end
+    end
+    isfinite(log_scale) || throw(ArgumentError(
         "zero total IPW weight for $label; check positivity or treatment support",
     ))
-    mu_hat = mean(N) / D_bar
-    psi = N .- mu_hat .* D
+    # A shared scale cancels from the Hájek ratio and its influence function.
+    # Use only clusters that can contribute to this arm when selecting it.
+    weights = map(log_weights, fractions) do log_weight, fraction
+        fraction > 0.0 ? exp(log_weight - log_scale) : 0.0
+    end
+    D = weights .* fractions
+    D_bar = mean(D)
+    mu_hat = dot(weights, outcome_contributions) / sum(D)
+    psi = weights .* outcome_contributions .- mu_hat .* D
 
     # M-estimator sandwich adjustment for nuisance propensity parameter theta_hat:
     # G_hat = (1/K) * sum_k d psi_k / d theta^T = -(1/K) * sum_k psi_k * S_tilde_k^T
@@ -210,8 +223,8 @@ function run_partial_interference(
     ))
 
     # Group row indices by cluster in deterministic encounter order.
-    cluster_ids = Any[]
-    cluster_map = Dict{Any, Int}()
+    cluster_ids = eltype(cl_raw)[]
+    cluster_map = Dict{eltype(cl_raw), Int}()
     cluster_rows = Vector{Int}[]
     for i in eachindex(cl_raw)
         cid = cl_raw[i]
@@ -236,21 +249,13 @@ function run_partial_interference(
     # (for d log w / d theta on unclipped units), plus Fisher information I_theta.
     S = zeros(Float64, K, p)
     S_tilde = zeros(Float64, K, p)
-    I_theta = zeros(Float64, p, p)
+    I_theta = transpose(X) * ((e_raw .* (1.0 .- e_raw)) .* X) / K
 
-    # Numerators and denominators for each estimand across K clusters.
-    N_0_a0 = Vector{Float64}(undef, K)
-    D_0_a0 = Vector{Float64}(undef, K)
-    N_1_a0 = Vector{Float64}(undef, K)
-    D_1_a0 = Vector{Float64}(undef, K)
-    N_0_a1 = Vector{Float64}(undef, K)
-    D_0_a1 = Vector{Float64}(undef, K)
-    N_1_a1 = Vector{Float64}(undef, K)
-    D_1_a1 = Vector{Float64}(undef, K)
-    N_a0 = Vector{Float64}(undef, K)
-    D_a0 = Vector{Float64}(undef, K)
-    N_a1 = Vector{Float64}(undef, K)
-    D_a1 = Vector{Float64}(undef, K)
+    log_weights = Matrix{Float64}(undef, K, 2)
+    untreated_fraction = Vector{Float64}(undef, K)
+    treated_fraction = Vector{Float64}(undef, K)
+    untreated_outcome = Vector{Float64}(undef, K)
+    treated_outcome = Vector{Float64}(undef, K)
 
     log_a0 = log(alpha0)
     log_1ma0 = log1p(-alpha0)
@@ -265,6 +270,9 @@ function run_partial_interference(
 
         ell_a0 = 0.0
         ell_a1 = 0.0
+        sum_y_a0 = 0.0
+        sum_y_a1 = 0.0
+        n1 = 0
         for i in rows
             ai = a[i]
             ei = e_hat[i]
@@ -272,64 +280,30 @@ function run_partial_interference(
             if ai == 1.0
                 ell_a0 += log_a0 - log(ei)
                 ell_a1 += log_a1 - log(ei)
+                n1 += 1
+                sum_y_a1 += y[i]
             else
                 ell_a0 += log_1ma0 - log1p(-ei)
                 ell_a1 += log_1ma1 - log1p(-ei)
+                sum_y_a0 += y[i]
             end
 
             resid_raw = ai - eraw_i
             unclipped = (clip < eraw_i < upper_clip)
-            wt_info = eraw_i * (1.0 - eraw_i)
             for j in 1:p
                 xij = X[i, j]
                 S[k, j] += resid_raw * xij
                 if unclipped
                     S_tilde[k, j] += resid_raw * xij
                 end
-                for m in 1:p
-                    I_theta[j, m] += wt_info * xij * X[i, m]
-                end
             end
         end
-
-        W_a0 = exp(ell_a0)
-        W_a1 = exp(ell_a1)
-        w_0_a0 = exp(ell_a0 - log_1ma0)
-        w_1_a0 = exp(ell_a0 - log_a0)
-        w_0_a1 = exp(ell_a1 - log_1ma1)
-        w_1_a1 = exp(ell_a1 - log_a1)
-
-        sum_y = 0.0
-        sum_y_a0 = 0.0
-        sum_y_a1 = 0.0
-        n0 = 0
-        n1 = 0
-        for i in rows
-            yi = y[i]
-            sum_y += yi
-            if a[i] == 1.0
-                n1 += 1
-                sum_y_a1 += yi
-            else
-                n0 += 1
-                sum_y_a0 += yi
-            end
-        end
-
-        N_0_a0[k] = inv_nk * w_0_a0 * sum_y_a0
-        D_0_a0[k] = inv_nk * w_0_a0 * n0
-        N_1_a0[k] = inv_nk * w_1_a0 * sum_y_a1
-        D_1_a0[k] = inv_nk * w_1_a0 * n1
-
-        N_0_a1[k] = inv_nk * w_0_a1 * sum_y_a0
-        D_0_a1[k] = inv_nk * w_0_a1 * n0
-        N_1_a1[k] = inv_nk * w_1_a1 * sum_y_a1
-        D_1_a1[k] = inv_nk * w_1_a1 * n1
-
-        N_a0[k] = inv_nk * W_a0 * sum_y
-        D_a0[k] = W_a0
-        N_a1[k] = inv_nk * W_a1 * sum_y
-        D_a1[k] = W_a1
+        log_weights[k, 1] = ell_a0
+        log_weights[k, 2] = ell_a1
+        untreated_fraction[k] = (nk - n1) * inv_nk
+        treated_fraction[k] = n1 * inv_nk
+        untreated_outcome[k] = sum_y_a0 * inv_nk
+        treated_outcome[k] = sum_y_a1 * inv_nk
     end
 
     # Centre S in case fallback ridge or numerical rounding left tiny non-zero score sum
@@ -339,15 +313,19 @@ function run_partial_interference(
             S[k, j] -= s_mean
         end
     end
-    I_theta ./= K
     I_theta_inv = pinv(I_theta; rtol = 1e-10)
 
-    mu_0_a0, phi_0_a0 = _hajek_cluster_mean_ic(N_0_a0, D_0_a0, S, S_tilde, I_theta_inv, "μ(0, α0)")
-    mu_1_a0, phi_1_a0 = _hajek_cluster_mean_ic(N_1_a0, D_1_a0, S, S_tilde, I_theta_inv, "μ(1, α0)")
-    mu_0_a1, phi_0_a1 = _hajek_cluster_mean_ic(N_0_a1, D_0_a1, S, S_tilde, I_theta_inv, "μ(0, α1)")
-    mu_1_a1, phi_1_a1 = _hajek_cluster_mean_ic(N_1_a1, D_1_a1, S, S_tilde, I_theta_inv, "μ(1, α1)")
-    mu_a0, phi_a0 = _hajek_cluster_mean_ic(N_a0, D_a0, S, S_tilde, I_theta_inv, "μ(α0)")
-    mu_a1, phi_a1 = _hajek_cluster_mean_ic(N_a1, D_a1, S, S_tilde, I_theta_inv, "μ(α1)")
+    log_w0 = view(log_weights, :, 1)
+    log_w1 = view(log_weights, :, 2)
+    marginal_outcome = untreated_outcome .+ treated_outcome
+    all_clusters = ones(K)
+    # For a given arm the Bernoulli probability of own treatment also cancels.
+    mu_0_a0, phi_0_a0 = _hajek_cluster_mean_ic(log_w0, untreated_outcome, untreated_fraction, S, S_tilde, I_theta_inv, "μ(0, α0)")
+    mu_1_a0, phi_1_a0 = _hajek_cluster_mean_ic(log_w0, treated_outcome, treated_fraction, S, S_tilde, I_theta_inv, "μ(1, α0)")
+    mu_0_a1, phi_0_a1 = _hajek_cluster_mean_ic(log_w1, untreated_outcome, untreated_fraction, S, S_tilde, I_theta_inv, "μ(0, α1)")
+    mu_1_a1, phi_1_a1 = _hajek_cluster_mean_ic(log_w1, treated_outcome, treated_fraction, S, S_tilde, I_theta_inv, "μ(1, α1)")
+    mu_a0, phi_a0 = _hajek_cluster_mean_ic(log_w0, marginal_outcome, all_clusters, S, S_tilde, I_theta_inv, "μ(α0)")
+    mu_a1, phi_a1 = _hajek_cluster_mean_ic(log_w1, marginal_outcome, all_clusters, S, S_tilde, I_theta_inv, "μ(α1)")
 
     de1_res = _interference_summary(mu_1_a1 - mu_0_a1, phi_1_a1 .- phi_0_a1, K, Float64(level))
     de0_res = _interference_summary(mu_1_a0 - mu_0_a0, phi_1_a0 .- phi_0_a0, K, Float64(level))

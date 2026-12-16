@@ -56,7 +56,7 @@ function plan_mtp(
                 outcome_lag = length(estimand.treatments),
             )
         end
-    elseif temporal_lags === nothing && estimand isa SurvivalPolicy
+    elseif temporal_lags === nothing && estimand isa Union{SurvivalPolicy, CompetingRiskSurvivalPolicy}
         if id_result !== nothing && id_result.query isa TemporalEffectQuery
             q = id_result.query
             temporal_lags = (treat_lag = q.t_treat, outcome_lag = q.t_outcome)
@@ -76,14 +76,14 @@ function plan_mtp(
     else
         stub_query = if estimand isa SequentialPolicy
             TemporalEffectQuery(trt, out, 1, length(estimand.treatments))
-        elseif estimand isa SurvivalPolicy
+        elseif estimand isa Union{SurvivalPolicy, CompetingRiskSurvivalPolicy}
             TemporalEffectQuery(trt, out, 1, estimand.horizon)
         else
             TotalEffectQuery(trt, out)
         end
         stub_strategy = if estimand isa SequentialPolicy
             :temporal_sequential
-        elseif estimand isa SurvivalPolicy
+        elseif estimand isa Union{SurvivalPolicy, CompetingRiskSurvivalPolicy}
             :temporal_survival
         else
             :unspecified
@@ -127,7 +127,7 @@ function plan_mtp(
     elseif engine == :mediation
         folds * (3 + length(cert.mediators)) * max(epochs, 1)
     elseif engine in (:sequential_lmtp, :survival_lmtp)
-        n_times = estimand isa SurvivalPolicy ? estimand.horizon : length(estimand.treatments)
+        n_times = engine === :survival_lmtp ? estimand.horizon : length(estimand.treatments)
         folds * 2 * max(n_times, 1)
     else
         folds * (3 + length(cert.mediators))
@@ -149,6 +149,8 @@ _estimand_fields(e::LongitudinalPolicy) = (e.trt, e.outcome, e.adjustment, Symbo
 _estimand_fields(e::ScalarMediation) = (e.trt, e.outcome, e.adjustment, e.mediators)
 _estimand_fields(e::SequentialPolicy) = (first(e.treatments), e.outcome, e.baseline, Symbol[])
 _estimand_fields(e::SurvivalPolicy) = (first(e.treatments), e.surv[e.horizon], e.baseline, Symbol[])
+_estimand_fields(e::CompetingRiskSurvivalPolicy) =
+    (first(e.treatments), e.events[e.horizon], e.baseline, Symbol[])
 _estimand_fields(e::DiscreteInterventionalMean) = (e.trt, e.outcome, e.adjustment, Symbol[])
 _estimand_fields(e::TwoPartInterventionalMean) = (e.trt, e.presence, e.adjustment, Symbol[])
 _estimand_fields(e::RepeatedOutcomeMSM) = (e.trt, first(e.outcomes), e.adjustment, Symbol[])
