@@ -17,7 +17,7 @@ makedocs(
     format = Documenter.HTML(
         prettyurls = get(ENV, "CI", nothing) == "true",
         canonical = "https://simonab.github.io/CausalTargeted.jl",
-        assets = String[],
+        assets = ["assets/cdcs.css"],
         example_size_threshold = 16_384,  # inline small HTML widgets; Makie uses PNG files
     ),
     pages = [
