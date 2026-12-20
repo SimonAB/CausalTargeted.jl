@@ -207,6 +207,36 @@ mechanisms and independent observations. First-order inference can fail
 when both slopes are close to zero. The Workbench never switches methods
 automatically.
 
+#### Supported uses and failure modes
+
+- **One-step (`estimator = :onestep`).** Requires Pearl's front-door exclusion
+  (no unblocked direct ``A \to Y`` path or direct ``A \times M`` interaction),
+  correctly specified additive Gaussian or logistic nuisance models, and
+  strong overlap: ``\mathrm{gaussian\_ratio\_index} < 0.75`` (well below 1)
+  for continuous ``A``, and moderate propensity and mediator separation without
+  probability or ratio clipping for binary ``A``. When ``W \times M`` or
+  ``M^2`` outcome nonlinearities are absent or captured, `:onestep` remains
+  calibrated under additive Gaussian errors.
+- **Linear product (`estimator = :linear_product`).** Preferred for a
+  continuous mediator and outcome when the two conditional means are additive
+  linear and overlap is weak (for example, ``\mathrm{gaussian\_ratio\_index} \ge 1``
+  or steep propensity/mediator separation) or when mediator errors are skewed
+  (where `:onestep` Gaussian density-ratio weights frequently clip or lose
+  second-moment integrability).
+- **Failure under heterogeneity and exclusion violations.** Interaction
+  heterogeneity of the form ``W \times A + W \times M`` breaks both
+  estimators because the additive working models misspecify conditional
+  expectations and derivatives. A direct ``A \times M`` exclusion violation
+  means both estimators target Pearl's front-door functional rather than the
+  causal ATE or average causal derivative.
+- **Degenerate scores (`:degenerate_score`).** When the centred influence
+  curve is constant or numerically indistinguishable from zero relative to the
+  outcome scale (such as a constant outcome or collinear fits), both
+  `:onestep` and `:linear_product` report `inference_status = :degenerate_score`
+  and withhold ordinary standard errors and intervals (`NaN`). The guard is
+  scale-relative so rescaling outcome units preserves ordinary inference for
+  genuinely non-degenerate effects.
+
 [`run_proximal_gformula`](@ref) fits a linear outcome bridge using treatment
 and outcome proxies. The proxies need the required exclusion relationships,
 a suitable bridge, and sufficient information about hidden confounding for

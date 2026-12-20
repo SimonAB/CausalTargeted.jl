@@ -401,6 +401,18 @@ function _fit_stage1_mu_hat(
     return _predict_canonical_glm(X_stage1, c1, family)
 end
 
+"""
+Fit fold outcome nuisance ``\\hat{\\theta}_\\delta(W)`` from standardised basis
+matrices `(Psi_tr, Psi_te)` and `(a_tr, y_tr)`. Supports `outcome_method`:
+- `:plugin` (default) — fit unweighted Stage-1 GLM ``\\hat{\\mu}(A, W)`` on `[1, A, W]`,
+  then project ``\\hat{\\mu}(A_i, W_i)`` onto `W` with weights ``w_\\delta(A_i)`` via
+  canonical-link GLM (for `:negbin`, Stage-2 uses Gamma log-link on positive ``\\hat{\\mu}``
+  to match constant coefficient of variation). Rao-Blackwellising out ``\\mathrm{Var}(Y \\mid A, W)``
+  before tilt weighting substantially lowers RMSE and improves coverage on overdispersed
+  count outcomes compared with `:direct`.
+- `:plugin_poisson` — same Stage-1 ``\\hat{\\mu}(A, W)``, with Stage-2 Poisson log-link for counts.
+- `:direct` — fit ``w_\\delta(A)``-weighted canonical GLM directly from `y` on `W`.
+"""
 function _fit_predict_tilt_outcome_from_basis(
     Psi_tr::Matrix{Float64},
     Psi_te::Matrix{Float64},
@@ -426,33 +438,4 @@ function _fit_predict_tilt_outcome_from_basis(
     throw(ArgumentError(
         "unsupported outcome_method=$outcome_method; expected :plugin, :plugin_poisson, or :direct",
     ))
-end
-
-"""
-Fit fold outcome nuisance ``\\hat{\\theta}_\\delta(W)`` on `(W_tr, a_tr, y_tr)` and predict
-on `W_te`. Supports `outcome_method`:
-- `:plugin` (default) — fit unweighted Stage-1 GLM ``\\hat{\\mu}(A, W)`` on `[1, A, W]`,
-  then project ``\\hat{\\mu}(A_i, W_i)`` onto `W` with weights ``w_\\delta(A_i)`` via
-  canonical-link GLM (for `:negbin`, Stage-2 uses Gamma log-link on positive ``\\hat{\\mu}``
-  to match constant coefficient of variation). Rao-Blackwellising out ``\\mathrm{Var}(Y \\mid A, W)``
-  before tilt weighting substantially lowers RMSE and improves coverage on overdispersed
-  count outcomes compared with `:direct`.
-- `:plugin_poisson` — same Stage-1 ``\\hat{\\mu}(A, W)``, with Stage-2 Poisson log-link for counts.
-- `:direct` — fit ``w_\\delta(A)``-weighted canonical GLM directly from `y` on `W`.
-"""
-function _fit_predict_tilt_outcome(
-    W_tr::Matrix{Float64},
-    a_tr::AbstractVector{Float64},
-    y_tr::AbstractVector{Float64},
-    w_tr::Vector{Float64},
-    W_te::Matrix{Float64};
-    family::Symbol,
-    outcome_method::Symbol,
-)
-    Psi_tr, active_cols, col_means, col_sds = _fit_standardised_basis(W_tr)
-    Psi_te = _apply_standardised_basis(W_te, active_cols, col_means, col_sds, size(W_tr, 2))
-    return _fit_predict_tilt_outcome_from_basis(
-        Psi_tr, Psi_te, a_tr, y_tr, w_tr;
-        family = family, outcome_method = outcome_method,
-    )
 end

@@ -161,17 +161,6 @@ function _stack_mu_moments(un::NamedTuple)
 end
 
 """
-    _fitted_tau_from_mean(β, T) -> Vector
-
-Implied ``\\tau(t)=m(t,1)-m(t,0)`` under `:mean_treatment_time`.
-"""
-function _fitted_tau_from_mean(β::AbstractVector{<:Real}, T::Int)
-    X, _ = _mean_treatment_time_design(T)
-    m = X * β
-    return [m[2t] - m[2t - 1] for t in 1:T]
-end
-
-"""
     run_parametric_repeated_msm(df, treatment, outcomes; baseline, design, target, ...)
         -> NamedTuple
 

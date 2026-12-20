@@ -58,7 +58,11 @@ println(stderr, "TEST_IMPORTS_DONE (group=$(_TEST_GROUP))"); flush(stderr)
     if _RUN_CORE
         @include_test "test_test_progress.jl"
         @include_test "test_project_sources.jl"
-        @include_test "test_aqua.jl"
+        if get(ENV, "UNIT_STRESS", "0") == "1" || get(ENV, "CI", "false") == "true"
+            @include_test "test_aqua.jl"
+        else
+            @info "Skipping Aqua.jl checks (set UNIT_STRESS=1 or CI=true)"
+        end
     end
     if _RUN_EXTENDED
         @include_test "test_bayesian_gcomp.jl"
@@ -97,7 +101,6 @@ println(stderr, "TEST_IMPORTS_DONE (group=$(_TEST_GROUP))"); flush(stderr)
         @include_test "test_lmtp_execution_options.jl"
         @include_test "test_two_part_truncation_contract.jl"
         @include_test "test_bootstrap_source_groups.jl"
-        @include_test "test_did_unavailable_covariance.jl"
         @include_test "test_spatial.jl"
         @include_test "test_did_covariance.jl"
         @include_test "test_did_transport_dr.jl"

@@ -1,5 +1,5 @@
 using Test
-include(joinpath(@__DIR__, "stress", "multivariate_policy_calibration.jl"))
+include(joinpath(@__DIR__, "multivariate_policy_calibration.jl"))
 using .MultivariatePolicyCalibration
 const Driver = MultivariatePolicyCalibration
 
@@ -67,7 +67,7 @@ end
 end
 
 # Use small synthetic seams, with no RxInfer fit or adaptive integration.
-@eval Driver include(joinpath(@__DIR__, "stress", "policy_calibration_support.jl"))
+@eval Driver include(joinpath(@__DIR__, "policy_calibration_support.jl"))
 @testset "policy driver failure denominators and common draws" begin
     cell = first(Driver.PolicyCalibrationSupport.calibration_cells(:screen))
     covariance = [1.0 0.0; 0.0 1.0]

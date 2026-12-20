@@ -1,6 +1,6 @@
 using Test, LinearAlgebra
 BLAS.set_num_threads(1)
-include(joinpath(@__DIR__, "stress", "policy_prior_factorial.jl"))
+include(joinpath(@__DIR__, "policy_prior_factorial.jl"))
 const FactorialDriver = PolicyPriorFactorial
 const FD = FactorialDriver
 
@@ -148,7 +148,7 @@ end
             simulator = (args...; kwargs...) -> error("failure"), prior_builder = (args...) -> f.priors))
 end
 
-@eval FD.Legacy include(joinpath(@__DIR__, "stress", "policy_calibration_reference.jl"))
+@eval FD.Legacy include(joinpath(@__DIR__, "policy_calibration_reference.jl"))
 
 @testset "A1 dimensionless moment-error propagation" begin
     # m=[1,E(u0),E(u1),E(u0²),E(u0u1),E(u1²)].

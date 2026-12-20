@@ -393,6 +393,16 @@ function _fd_slope(x, y, controls)
     return slope, length(y) .* weights .* (u .- slope .* z)
 end
 
+# Treat pure floating-point noise on constant/collinear outcomes as degenerate
+# without imposing an absolute threshold on small-unit estimable effects.
+function _frontdoor_score_degenerate(ic::AbstractVector{Float64}, y::AbstractVector{Float64})::Bool
+    sd_ic = std(ic)
+    isfinite(sd_ic) || return true
+    y_sd = std(y)
+    y_scale = y_sd > 0 ? y_sd : maximum(abs, y)
+    return sd_ic <= (4096 * eps(Float64)) * y_scale
+end
+
 function _linear_frontdoor(a, m, y, W, X_AW, a_is_binary, level)
     α, ic_α = _fd_slope(a, m, W)
     β, ic_β = _fd_slope(m, y, X_AW)
@@ -401,8 +411,9 @@ function _linear_frontdoor(a, m, y, W, X_AW, a_is_binary, level)
     # before computing the variance retains their empirical covariance.
     ic = β .* ic_α .+ α .* ic_β
     n = length(ic)
-    se = std(ic) / sqrt(n)
-    ok = isfinite(se) && se > 0
+    degenerate = _frontdoor_score_degenerate(ic, y)
+    se = degenerate ? NaN : std(ic) / sqrt(n)
+    ok = !degenerate && isfinite(se) && se > 0
     lower, upper = ok ? wald_ci(estimate, se; alpha = 1 - level) : (NaN, NaN)
     return (; estimate, plugin_estimate = estimate, se = ok ? se : NaN,
         ci_lower = lower, ci_upper = upper, ic, n,
@@ -431,6 +442,9 @@ residual-scale adjustments. If any safeguard changes the fitted score,
 `NaN`. The point estimate and centred score remain available for inspection.
 For two continuous Gaussian mechanisms, `:unstable_density_ratio` also
 withholds intervals if the fitted derivative weight lacks a second moment.
+When the influence contributions are constant or numerically indistinguishable
+from zero relative to the outcome scale, `inference_status = :degenerate_score`
+and the ordinary SE and limits are `NaN`.
 An unmodified fit still requires adequate overlap and valid nuisance models.
 
 With continuous mediator and outcome, `estimator=:linear_product` explicitly
@@ -734,11 +748,14 @@ function run_frontdoor_estimator(
 
     estimate = mean(phi)
     ic = phi .- estimate
+    all(isfinite, ic) || throw(DomainError(estimate, "non-finite frontdoor score"))
     score_diagnostics = (; guards.probability, guards.log_ratio, guards.ratio, guards.scale)
     modified = any(>(0), values(score_diagnostics))
     unstable = gaussian_ratio_index !== nothing && gaussian_ratio_index >= 1
-    status = modified ? :modified_score : unstable ? :unstable_density_ratio : :available
-    all(isfinite, ic) || throw(DomainError(estimate, "non-finite frontdoor score"))
+    degenerate = _frontdoor_score_degenerate(ic, y)
+    status = modified ? :modified_score :
+        unstable ? :unstable_density_ratio :
+        degenerate ? :degenerate_score : :available
     se = status === :available ? std(ic) / sqrt(n) : NaN
     ci_lower, ci_upper = status === :available ? wald_ci(estimate, se; alpha = 1.0 - level) : (NaN, NaN)
 

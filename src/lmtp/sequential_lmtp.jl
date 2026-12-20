@@ -174,32 +174,6 @@ function sequential_identification_certificate(
 end
 
 """
-    _normalise_sequential_policies(policies, T; allow_empty) -> Vector{DiscreteTreatmentPolicy}
-
-Accept a single [`DiscreteTreatmentPolicy`](@ref) (broadcast to every time),
-a length-`T` vector, or (when `allow_empty`) an empty vector. Preserved for
-survival LMTP callers that require homogeneous discrete policies.
-"""
-function _normalise_sequential_policies(policies, T::Int; allow_empty::Bool = false)
-    pols = if policies isa DiscreteTreatmentPolicy
-        DiscreteTreatmentPolicy[policies]
-    else
-        collect(DiscreteTreatmentPolicy, policies)
-    end
-    if isempty(pols)
-        allow_empty || throw(ArgumentError("sequential factor path requires at least one DiscreteTreatmentPolicy"))
-        return DiscreteTreatmentPolicy[]
-    end
-    if length(pols) == 1
-        return DiscreteTreatmentPolicy[pols[1] for _ in 1:T]
-    end
-    length(pols) == T || throw(ArgumentError(
-        "policies length ($(length(pols))) must be 1 (broadcast to all times) or $T",
-    ))
-    return pols
-end
-
-"""
     _normalise_sequential_mixed_policies(policies, T; allow_empty) -> Vector{AbstractMTPPolicy}
 
 Accept a single [`DiscreteTreatmentPolicy`](@ref) or [`ShiftPolicy`](@ref)
@@ -393,38 +367,6 @@ function _sequential_continuous_policy_values(
         U = U,
         req = NaN,
         clamped = true,
-    )
-end
-
-"""
-    _run_sequential_numeric_lmtp(data_clean, treatments, outcome, baseline, time_vary, ipcw_w; delta, folds, learners, shift, rng, trunc, weight_truncation) -> NamedTuple
-
-Backward wrapper delegating numeric sequential LMTP to
-[`_run_sequential_continuous_or_mixed_lmtp`](@ref).
-"""
-function _run_sequential_numeric_lmtp(
-    data_clean::DataFrame,
-    treatments::Vector{Symbol},
-    outcome::Symbol,
-    baseline::Vector{Symbol},
-    time_vary::Vector{Vector{Symbol}},
-    ipcw_w;
-    delta::Float64,
-    folds::Int,
-    learners,
-    shift::ShiftPolicy,
-    rng::AbstractRNG,
-    learners_trt = (:logistic, :mean),
-    trunc::Float64 = 10.0,
-    weight_truncation::Bool = true,
-)
-    T = length(treatments)
-    step_policies = AbstractMTPPolicy[shift for _ in 1:T]
-    return _run_sequential_continuous_or_mixed_lmtp(
-        data_clean, treatments, outcome, baseline, time_vary, step_policies, ipcw_w;
-        delta = delta, folds = folds, learners = learners,
-        learners_trt = learners_trt, rng = rng, trunc = trunc,
-        weight_truncation = weight_truncation, is_mixed = false,
     )
 end
 

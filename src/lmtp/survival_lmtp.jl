@@ -234,18 +234,6 @@ end
 estimand_engine(::CompetingRiskSurvivalPolicy) = :survival_lmtp
 
 """
-    _at_risk_mask(data, surv, t) -> BitVector
-
-Units still event-free entering occasion `t` (`t == 1` ⇒ all units).
-"""
-function _at_risk_mask(data::DataFrame, surv::Vector{Symbol}, t::Int)
-    n = nrow(data)
-    t == 1 && return trues(n)
-    prev = Float64.(data[!, surv[t - 1]])
-    return prev .> 0.5
-end
-
-"""
     _censor_ipcw(data, censor, baseline, horizon; learners, rng) -> Vector{Float64}
 
 Baseline inverse-probability-of-remaining-uncensored weights through `horizon`.
@@ -850,7 +838,7 @@ function _run_survival_lmtp_core(
     )
 
     if inference_status === :available
-        ci_lower, ci_upper = wald_ci(est, se_val)
+        ci_lower, ci_upper = _logit_wald_ci(est, se_val)
         ic_out = ic_raw
         se_out = se_val
     else
@@ -897,7 +885,10 @@ Returns finite `se`, `ci_lower`, `ci_upper`, `ic`, and
 `inference_status = :available` for unclamped or discrete policies when
 `weight_truncation = false` (provided positivity holds and covariates were not
 imputed); truncated or quantile-clamped paths preserve point estimates and mark
-interval inference unavailable (`NaN`).
+interval inference unavailable (`NaN`). Because survival and cumulative-incidence
+estimands lie in ``[0, 1]``, `ci_lower` and `ci_upper` use a delta-method
+logit-scale Wald interval (falling back to linear Wald bounds clipped to
+``[0, 1]`` when `estimate <= 0`, `estimate >= 1`, or `se == 0`).
 """
 function run_survival_lmtp(
     data::DataFrame,

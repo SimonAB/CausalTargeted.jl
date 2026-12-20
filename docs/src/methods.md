@@ -104,6 +104,18 @@ Observational panels from CausalDynamics `simulate_panel` use the same wide layo
 Latent/filter outputs enter via CausalDynamics `ObservationBridge` /
 `panel_from_latent_series` before the same sequential path.
 
+For continuous sequential shifts, ordinary Wald EIF intervals are well
+calibrated for modest per-step shifts up to ``0.5\text{–}0.7`` exposure SD
+(relative effective sample size ``\mathrm{ESS}/n \ge 0.4``, ``n \ge 600``,
+``\mathrm{folds} = 3\text{–}5``). For larger shifts of ``1.0`` SD per step or
+more (where ``\mathrm{ESS}/n < 0.2``), heavy-tailed products of log-normal
+density ratios cause plug-in Wald SEs to run roughly 3–11% low at ``n \le 600``
+with excess upper-tail misses, even under oracle nuisance models. Intervals
+are withheld (`NaN` SE and confidence limits) whenever quantile clamping
+applies (`inference_status = :unsupported_continuous_policy`) or weight
+truncation is active (`inference_status = :truncated_weights`), while failed
+positivity checks take precedence (`:positivity_violation`).
+
 **Discrete-time survival / event-time LMTP.** `SurvivalPolicy` / `run_survival_lmtp`
 estimate event-free probability at a horizon under a continuous shift or discrete
 recode on time-ordered treatments. Use `CompetingRiskSurvivalPolicy` for primary

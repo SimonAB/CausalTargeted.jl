@@ -63,7 +63,14 @@ at-risk sets. General missing-data preparation is a separate step.
 The estimate requires consistency, sequential exchangeability for treatment
 and censoring, and support for the intervention under those histories.
 Ordinary score-based intervals also require suitable nuisance fits and
-independent subjects. Inspect `inference_status` before using a reported
+independent subjects. Because survival and cumulative-incidence targets are
+probabilities in ``[0, 1]``, `run_survival_lmtp` reports delta-method Wald
+intervals on the logit scale (falling back to linear bounds clipped to
+``[0, 1]`` outside ``(0, 1)``), which avoids boundary asymmetry when incidence
+is low under heavy censoring. Under substantial censoring, prefer the default
+`folds = recommend_folds(n)` (5 for ``n \ge 120``) over coarse 2-fold
+cross-fitting so the time-varying treatment and censoring fits retain larger
+at-risk training sets. Inspect `inference_status` before using a reported
 interval. Finite treatment weight caps and ordinary quantile-clamped
 `ShiftPolicy` survival fits withhold intervals. The default point estimates
 can be compared with uncapped estimates to assess sensitivity to weight caps.
@@ -83,6 +90,16 @@ use an unclamped additive shift with prespecified units and set
 `weight_truncation=false`. At full quantile endpoints (`lower_q=0.0`,
 `upper_q=1.0`), the sequential additive step shifts without clamping to the
 sample extrema. `scale="raw"` measures the shift in the exposure's units.
+
+For continuous sequential shifts, Wald EIF confidence intervals are well
+calibrated when per-step shifts stay at or below ``0.5\text{–}0.7`` SD
+(``\mathrm{ESS}/n \ge 0.4``, ``n \ge 600``, ``\mathrm{folds} = 3\text{–}5``).
+At ``1.0`` SD per step or above (``\mathrm{ESS}/n < 0.2``), heavy-tailed
+density-ratio products cause plug-in Wald SEs to run roughly 3–11% low at
+``n \le 600`` even under oracle nuisances. Intervals are withheld (`NaN` SE and
+limits) when hard quantile clamping changes the shifted values
+(`inference_status = :unsupported_continuous_policy`) or when weight truncation
+is active (`inference_status = :truncated_weights`).
 
 With categorical recodes at every visit, the default ratio cap still permits
 a point estimate. The result reports `:truncated_weights` and withholds the

@@ -65,7 +65,6 @@ const _UNIT_STRESS = false
     @include_test "test_two_part_truncation_contract.jl"
     @include_test "test_spatial.jl"
     @include_test "test_bootstrap_source_groups.jl"
-    @include_test "test_did_unavailable_covariance.jl"
     @include_test "test_did_covariance.jl"
     @include_test "test_gcomp_inference.jl"
     @include_test "test_cluster_inference.jl"

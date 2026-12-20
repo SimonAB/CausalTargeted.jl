@@ -176,6 +176,27 @@ function _execute_estimand_impl(
     )])
 end
 
+function _execute_survival_estimand(
+    estimand::Union{SurvivalPolicy, CompetingRiskSurvivalPolicy},
+    data::DataFrame;
+    kwargs...,
+)
+    res = run_survival_lmtp(data, estimand; _survival_lmtp_kwargs(kwargs, estimand)...)
+    df = DataFrame([(
+        delta = res.delta,
+        estimand = String(res.estimand),
+        est = res.estimate,
+        se = res.se,
+        lwr = res.ci_lower,
+        upr = res.ci_upper,
+        times = res.times,
+        horizon = res.horizon,
+        stratum = "full_population",
+        inference_status = res.inference_status,
+    )])
+    return df, res.density_ratio
+end
+
 function _execute_estimand_impl(
     estimand::Union{SurvivalPolicy, CompetingRiskSurvivalPolicy},
     data::DataFrame;
@@ -184,20 +205,7 @@ function _execute_estimand_impl(
     n_mc::Int,
     kwargs...,
 )
-    res = run_survival_lmtp(data, estimand; _survival_lmtp_kwargs(kwargs, estimand)...)
-    lwr, upr = wald_ci(res.estimate, res.se)
-    return DataFrame([(
-        delta = res.delta,
-        estimand = String(res.estimand),
-        est = res.estimate,
-        se = res.se,
-        lwr = lwr,
-        upr = upr,
-        times = res.times,
-        horizon = res.horizon,
-        stratum = "full_population",
-        inference_status = res.inference_status,
-    )])
+    return first(_execute_survival_estimand(estimand, data; kwargs...))
 end
 
 function _execute_estimand_impl(
@@ -413,13 +421,17 @@ function execute_estimand(
         temporal_lags = temporal_lags, n_mc = n_mc, kwargs...,
     ))
 
-    df = _execute_estimand_impl(
-        estimand, data;
-        parallel = parallel,
-        cache_nuisances = cache_nuisances,
-        n_mc = n_mc,
-        kwargs...,
-    )
+    df, executed_density_ratio = if estimand isa Union{SurvivalPolicy, CompetingRiskSurvivalPolicy}
+        _execute_survival_estimand(estimand, data; kwargs...)
+    else
+        _execute_estimand_impl(
+            estimand, data;
+            parallel = parallel,
+            cache_nuisances = cache_nuisances,
+            n_mc = n_mc,
+            kwargs...,
+        ), nothing
+    end
 
     if metadata
         seq_factor = estimand isa SequentialPolicy && (
@@ -431,6 +443,8 @@ function execute_estimand(
         density_ratio_meta = if estimand isa RepeatedOutcomeMSM ||
                 estimand isa ParametricRepeatedOutcomeMSM
             :propensity
+        elseif executed_density_ratio !== nothing
+            executed_density_ratio
         elseif estimand isa DiscreteInterventionalMean || seq_factor
             get(kwargs, :density_ratio, :classification)
         else

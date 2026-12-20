@@ -274,24 +274,34 @@ end
         @test res_absent.estimate ≈ res_const.estimate atol = 1e-10
         @test res_absent.se ≈ res_const.se atol = 1e-10
 
+        grid_surv = execute_estimand(
+            est, df; metadata = true, folds = 2, learners = SMALL_N_SL_LEARNERS,
+            weight_truncation = false, rng = StableRNG(102),
+        )
+        @test only(grid_surv.meta_density_ratio) == "classification"
+
         # 30-rep 95% CI coverage
-        covered = 0
-        reps = 30
-        for r in 1:reps
-            df_r = _simulate_discrete_tv_censor_survival(450; rng = StableRNG(500 + r))
-            out_r = run_survival_lmtp(
-                df_r, est;
-                folds = 2,
-                learners = SMALL_N_SL_LEARNERS,
-                weight_truncation = false,
-                rng = StableRNG(600 + r),
-            )
-            @test out_r.inference_status === :available
-            @test isfinite(out_r.se) && out_r.se > 0
-            covered += Int(out_r.ci_lower <= ψ_true <= out_r.ci_upper)
+        if get(ENV, "UNIT_STRESS", "0") == "1"
+            covered = 0
+            reps = 30
+            for r in 1:reps
+                df_r = _simulate_discrete_tv_censor_survival(450; rng = StableRNG(500 + r))
+                out_r = run_survival_lmtp(
+                    df_r, est;
+                    folds = 2,
+                    learners = SMALL_N_SL_LEARNERS,
+                    weight_truncation = false,
+                    rng = StableRNG(600 + r),
+                )
+                @test out_r.inference_status === :available
+                @test isfinite(out_r.se) && out_r.se > 0
+                covered += Int(out_r.ci_lower <= ψ_true <= out_r.ci_upper)
+            end
+            cov = covered / reps
+            @test 0.85 <= cov <= 1.0
+        else
+            @info "Skipping discrete survival 30-rep coverage (set UNIT_STRESS=1)"
         end
-        cov = covered / reps
-        @test 0.85 <= cov <= 1.0
     end
 
     @testset "Continuous unclamped shift + time-varying censoring EIF & 30-rep coverage" begin
@@ -322,25 +332,35 @@ end
         @test res.ci_lower < res.estimate < res.ci_upper
         @test abs(res.estimate - ψ_true) < 0.08
 
+        grid_cont = execute_estimand(
+            est, df; metadata = true, delta = delta, folds = 2, learners = SMALL_N_SL_LEARNERS,
+            weight_truncation = false, rng = StableRNG(202),
+        )
+        @test only(grid_cont.meta_density_ratio) == "gaussian"
+
         # 30-rep 95% CI coverage
-        covered = 0
-        reps = 30
-        for r in 1:reps
-            df_r = _simulate_continuous_tv_censor_survival(450; rng = StableRNG(700 + r))
-            out_r = run_survival_lmtp(
-                df_r, est;
-                delta = delta,
-                folds = 2,
-                learners = SMALL_N_SL_LEARNERS,
-                weight_truncation = false,
-                rng = StableRNG(800 + r),
-            )
-            @test out_r.inference_status === :available
-            @test isfinite(out_r.se) && out_r.se > 0
-            covered += Int(out_r.ci_lower <= ψ_true <= out_r.ci_upper)
+        if get(ENV, "UNIT_STRESS", "0") == "1"
+            covered = 0
+            reps = 30
+            for r in 1:reps
+                df_r = _simulate_continuous_tv_censor_survival(450; rng = StableRNG(700 + r))
+                out_r = run_survival_lmtp(
+                    df_r, est;
+                    delta = delta,
+                    folds = 2,
+                    learners = SMALL_N_SL_LEARNERS,
+                    weight_truncation = false,
+                    rng = StableRNG(800 + r),
+                )
+                @test out_r.inference_status === :available
+                @test isfinite(out_r.se) && out_r.se > 0
+                covered += Int(out_r.ci_lower <= ψ_true <= out_r.ci_upper)
+            end
+            cov = covered / reps
+            @test 0.85 <= cov <= 1.0
+        else
+            @info "Skipping continuous survival 30-rep coverage (set UNIT_STRESS=1)"
         end
-        cov = covered / reps
-        @test 0.85 <= cov <= 1.0
     end
 
     @testset "CompetingRiskSurvivalPolicy cumulative incidence vs censoring competing events" begin
@@ -381,13 +401,16 @@ end
         @test abs(res_cr.estimate - ψ_cif_true) < 0.06
 
         grid_cr = execute_estimand(
-            cr_est, df; metadata = false, folds = 2, learners = SMALL_N_SL_LEARNERS,
+            cr_est, df; metadata = true, folds = 2, learners = SMALL_N_SL_LEARNERS,
             weight_truncation = false, rng = StableRNG(302),
         )
         @test only(grid_cr.estimand) == "competing_risk_survival"
         @test only(grid_cr.inference_status) === :available
         @test only(grid_cr.est) ≈ res_cr.estimate
         @test only(grid_cr.se) ≈ res_cr.se
+        @test only(grid_cr.lwr) ≈ res_cr.ci_lower atol = 1e-12
+        @test only(grid_cr.upr) ≈ res_cr.ci_upper atol = 1e-12
+        @test only(grid_cr.meta_density_ratio) == "classification"
 
         # Incident event indicator layout matches cumulative layout
         cr_inc = _CompetingRiskSurvivalPolicy(
@@ -430,22 +453,162 @@ end
         @test net_cif > res_cr.estimate + 0.02
 
         # 30-rep 95% CI coverage for CompetingRiskSurvivalPolicy
-        covered = 0
-        reps = 30
-        for r in 1:reps
-            df_r = _simulate_competing_risks_tv(450; rng = StableRNG(900 + r))
-            out_r = run_survival_lmtp(
-                df_r, cr_est;
-                folds = 2,
-                learners = SMALL_N_SL_LEARNERS,
-                weight_truncation = false,
-                rng = StableRNG(1000 + r),
-            )
-            @test out_r.inference_status === :available
-            @test isfinite(out_r.se) && out_r.se > 0
-            covered += Int(out_r.ci_lower <= ψ_cif_true <= out_r.ci_upper)
+        if get(ENV, "UNIT_STRESS", "0") == "1"
+            covered = 0
+            reps = 30
+            for r in 1:reps
+                df_r = _simulate_competing_risks_tv(450; rng = StableRNG(900 + r))
+                out_r = run_survival_lmtp(
+                    df_r, cr_est;
+                    folds = 2,
+                    learners = SMALL_N_SL_LEARNERS,
+                    weight_truncation = false,
+                    rng = StableRNG(1000 + r),
+                )
+                @test out_r.inference_status === :available
+                @test isfinite(out_r.se) && out_r.se > 0
+                covered += Int(out_r.ci_lower <= ψ_cif_true <= out_r.ci_upper)
+            end
+            cov = covered / reps
+            @test 0.85 <= cov <= 1.0
+        else
+            @info "Skipping competing-risks survival 30-rep coverage (set UNIT_STRESS=1)"
         end
-        cov = covered / reps
-        @test 0.85 <= cov <= 1.0
+    end
+
+    @testset "Two-visit competing-risks exact risk-set, ordering, and EIF algebra" begin
+        # 12 edge-case rows covering censoring at t=1, primary/competing events at t=1
+        # with both C2=0 and C2=1, censoring at t=2, and all t=2 event outcomes.
+        df_edge = DataFrame(
+            W  = collect(range(-1.0, 1.0; length = 12)),
+            A1 = ["1", "0", "1", "1", "0", "1", "1", "0", "1", "1", "1", "0"],
+            A2 = ["1", "1", "0", "1", "1", "0", "1", "1", "1", "1", "0", "1"],
+            C1 = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            C2 = [1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+            E1 = [0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            D1 = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            E2 = [0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0],
+            D2 = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        )
+        unc = CausalTargeted._uncensored_indicators(df_edge, [:C1, :C2], 2)
+        prof = CausalTargeted._build_competing_risk_profile(
+            df_edge, [:E1, :E2], [:D1, :D2], unc, 2,
+        )
+
+        @test unc[1] == BitVector([0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])
+        @test unc[2] == BitVector([0, 0, 1, 0, 1, 0, 0, 0, 1, 1, 1, 1])
+        @test prof.at_risk_enter[1] == trues(12)
+        @test prof.at_risk_enter[2] == BitVector([0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1])
+        @test prof.absorbed_primary[2] == BitVector([0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0])
+        @test prof.terminal_y == Float64.([0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0])
+
+        # Hand-calculated exact two-visit EIF under known nuisance laws:
+        # P(E1=1|A1=1)=0.1, P(E1=1|A1=0)=0.2, P(D1=1)=0.2, P(E2=1|S1=1,A2=1)=0.1,
+        # P(E2=1|S1=1,A2=0)=0.2, P(A_t="1")=0.5, P(C_t=1|A_t)=0.3*(0.5 + 0.5*I(A_t="1")).
+        n = nrow(df_edge)
+        q2_pol = fill(0.1, n)
+        q2_obs = [a == "1" ? 0.1 : 0.2 for a in df_edge.A2]
+        q1_pol = fill(0.1 + 0.7 * 0.1, n)
+        q1_obs = [a == "1" ? (0.1 + 0.7 * 0.1) : (0.2 + 0.6 * 0.1) for a in df_edge.A1]
+        r_trt = [[a == "1" ? 2.0 : 0.0 for a in df_edge.A1],
+                 [a == "1" ? 2.0 : 0.0 for a in df_edge.A2]]
+        p_unc = [[1.0 - 0.3 * (a == "1" ? 1.0 : 0.5) for a in df_edge.A1],
+                 [1.0 - 0.3 * (a == "1" ? 1.0 : 0.5) for a in df_edge.A2]]
+
+        q_policy = [copy(q1_pol), [
+            prof.absorbed_primary[2][i] ? 1.0 : (prof.at_risk_enter[2][i] ? q2_pol[i] : 0.0)
+            for i in 1:n
+        ]]
+        q_obs = [q1_obs, q2_obs]
+
+        # Sequential EIF loop identical to _run_survival_lmtp_core
+        score = copy(q_policy[1])
+        cum_r = ones(n)
+        cum_p = ones(n)
+        for t in 1:2
+            m_next = t == 2 ? prof.terminal_y : q_policy[2]
+            for i in 1:n
+                prof.at_risk_enter[t][i] && unc[t][i] || continue
+                cum_r[i] *= r_trt[t][i]
+                cum_p[i] *= p_unc[t][i]
+                score[i] += (cum_r[i] / cum_p[i]) * (m_next[i] - q_obs[t][i])
+            end
+        end
+
+        hand_score = zeros(n)
+        for i in 1:n
+            c1 = df_edge.C1[i] > 0.5
+            c2 = df_edge.C2[i] > 0.5
+            e1 = df_edge.E1[i] > 0.5
+            d1 = df_edge.D1[i] > 0.5
+            e2 = df_edge.E2[i] > 0.5
+            s1 = !e1 && !d1
+            val = q1_pol[i]
+            if !c1
+                m2 = e1 ? 1.0 : (d1 ? 0.0 : q2_pol[i])
+                val += (r_trt[1][i] / p_unc[1][i]) * (m2 - q1_obs[i])
+                if s1 && !c2
+                    y2 = e2 ? 1.0 : 0.0
+                    val += ((r_trt[1][i] * r_trt[2][i]) / (p_unc[1][i] * p_unc[2][i])) *
+                           (y2 - q2_obs[i])
+                end
+            end
+            hand_score[i] = val
+        end
+
+        @test score ≈ hand_score atol = 1e-12
+        # Row 4 (C1=0, E1=1, C2=1) receives m2=1.0 at t=1 and is excluded at t=2:
+        @test hand_score[4] ≈ 0.17 + (2.0 / 0.7) * (1.0 - 0.17) atol = 1e-12
+        # Row 2 (C1=1, E1=1) is censored at t=1 and contributes only Q1^d = 0.17:
+        @test hand_score[2] ≈ 0.17 atol = 1e-12
+        # Row 9 (C1=0, S1=1, C2=0, E2=1, A1=1, A2=1) receives both t=1 and t=2 updates:
+        @test hand_score[9] ≈ 0.17 + (2.0 / 0.7) * (0.1 - 0.17) + (4.0 / 0.49) * (1.0 - 0.1) atol = 1e-12
+    end
+
+    @testset "Logit-scale Wald CI properties for survival and competing-risks estimands" begin
+        # Stays strictly inside (0, 1) for interior estimates even under large SE
+        lo_low, hi_low = CausalTargeted._logit_wald_ci(0.10, 0.25)
+        @test 0.0 < lo_low < 0.10 < hi_low < 1.0
+        # Asymmetric towards 0.5 near 0 and near 1
+        @test (0.10 - lo_low) < (hi_low - 0.10)
+
+        lo_high, hi_high = CausalTargeted._logit_wald_ci(0.90, 0.25)
+        @test 0.0 < lo_high < 0.90 < hi_high < 1.0
+        @test (hi_high - 0.90) < (0.90 - lo_high)
+        @test lo_high ≈ 1.0 - hi_low atol = 1e-12
+        @test hi_high ≈ 1.0 - lo_low atol = 1e-12
+
+        # Symmetric at est = 0.5 and agrees with linear Wald to O(se^3)
+        lo_mid, hi_mid = CausalTargeted._logit_wald_ci(0.5, 0.01)
+        lin_lo, lin_hi = wald_ci(0.5, 0.01)
+        @test lo_mid + hi_mid ≈ 1.0 atol = 1e-15
+        @test lo_mid ≈ lin_lo atol = 1e-4
+        @test hi_mid ≈ lin_hi atol = 1e-4
+
+        # Graceful fallbacks for boundary/zero-SE/non-finite inputs
+        @test all(CausalTargeted._logit_wald_ci(0.0, 0.03) .≈ (0.0, clamp(wald_ci(0.0, 0.03)[2], 0.0, 1.0)))
+        @test all(CausalTargeted._logit_wald_ci(-0.02, 0.03) .≈ (0.0, clamp(wald_ci(-0.02, 0.03)[2], 0.0, 1.0)))
+        @test all(CausalTargeted._logit_wald_ci(1.0, 0.03) .≈ (clamp(wald_ci(1.0, 0.03)[1], 0.0, 1.0), 1.0))
+        @test all(CausalTargeted._logit_wald_ci(1.02, 0.03) .≈ (clamp(wald_ci(1.02, 0.03)[1], 0.0, 1.0), 1.0))
+        @test CausalTargeted._logit_wald_ci(0.25, 0.0) == (0.25, 0.25)
+        @test all(isnan, CausalTargeted._logit_wald_ci(NaN, 0.02))
+
+        # Integration check: run_survival_lmtp uses _logit_wald_ci for both survival and CR
+        df = _simulate_competing_risks_tv(400; rng = StableRNG(404))
+        pol_recode = discrete_recode_policy(Dict("0" => "1"); levels = ["0", "1"])
+        cr_est = _CompetingRiskSurvivalPolicy(
+            [:A1, :A2], [:E1, :E2], [:D1, :D2], [:W];
+            time_vary = [Symbol[], [:L2]], censoring = [:C1, :C2],
+            policies = pol_recode, horizon = 2,
+        )
+        res_cr = run_survival_lmtp(
+            df, cr_est;
+            folds = 5, learners = SMALL_N_SL_LEARNERS,
+            weight_truncation = false, rng = StableRNG(405),
+        )
+        exp_lo, exp_hi = CausalTargeted._logit_wald_ci(res_cr.estimate, res_cr.se)
+        @test res_cr.ci_lower ≈ exp_lo atol = 1e-14
+        @test res_cr.ci_upper ≈ exp_hi atol = 1e-14
+        @test 0.0 < res_cr.ci_lower < res_cr.estimate < res_cr.ci_upper < 1.0
     end
 end

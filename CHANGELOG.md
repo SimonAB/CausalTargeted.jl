@@ -22,6 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   standard errors and intervals when safeguards modify the score or the
   fitted Gaussian derivative weight lacks a finite second moment. Inspect
   `inference_status`, `score_diagnostics` and `gaussian_ratio_index`.
+- `run_survival_lmtp` and `execute_estimand` now report delta-method logit-scale
+  Wald confidence intervals (falling back to linear bounds clipped to `[0, 1]`
+  outside `(0, 1)`) for `[0, 1]` survival and competing-risks cumulative
+  incidence probabilities, avoiding boundary asymmetry under low incidence and
+  heavy censoring.
+- `run_frontdoor_estimator` applies a scale-relative `:degenerate_score`
+  variance guard to both `:onestep` and `:linear_product`, withholding
+  ordinary standard errors and intervals when centred influence contributions
+  are constant or numerically indistinguishable from zero relative to the
+  outcome scale.
 
 ## [0.9.5] - 2026-12-16
 

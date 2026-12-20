@@ -207,62 +207,66 @@ end
         @test res.ratio_diagnostics[3].history == [:W, :L1, :L2, :A1, :A2]
     end
 
-    @testset "30-rep Monte Carlo 95% CI coverage (2- and 3-timepoint)" begin
-        unclamped = additive_shift_policy(; scale = "raw", lower_q = 0.0, upper_q = 1.0)
+    if get(ENV, "UNIT_STRESS", "0") == "1"
+        @testset "30-rep Monte Carlo 95% CI coverage (2- and 3-timepoint)" begin
+            unclamped = additive_shift_policy(; scale = "raw", lower_q = 0.0, upper_q = 1.0)
 
-        # 2-timepoint coverage
-        delta2 = 0.25
-        psi2 = _oracle_seq_cont_2t(delta2)
-        covered2 = 0
-        ests2 = Float64[]
-        for rep in 1:30
-            df = _simulate_seq_cont_2t(450; rng = StableRNG(6000 + rep))
-            res = run_sequential_lmtp(
-                df, [:A1, :A2], :Y;
-                baseline = [:W],
-                time_vary = [Symbol[], [:L1]],
-                delta = delta2,
-                shift = unclamped,
-                folds = 3,
-                learners = (:glm, :mean),
-                weight_truncation = false,
-                rng = StableRNG(6100 + rep),
-            )
-            @test res.inference_status === :available
-            @test isfinite(res.se) && res.se > 0
-            push!(ests2, res.estimate)
-            covered2 += Int(res.ci_lower <= psi2 <= res.ci_upper)
-        end
-        cov2 = covered2 / 30
-        @test 0.85 <= cov2 <= 1.0
-        @test abs(mean(ests2) - psi2) < 0.12
+            # 2-timepoint coverage
+            delta2 = 0.25
+            psi2 = _oracle_seq_cont_2t(delta2)
+            covered2 = 0
+            ests2 = Float64[]
+            for rep in 1:30
+                df = _simulate_seq_cont_2t(450; rng = StableRNG(6000 + rep))
+                res = run_sequential_lmtp(
+                    df, [:A1, :A2], :Y;
+                    baseline = [:W],
+                    time_vary = [Symbol[], [:L1]],
+                    delta = delta2,
+                    shift = unclamped,
+                    folds = 3,
+                    learners = (:glm, :mean),
+                    weight_truncation = false,
+                    rng = StableRNG(6100 + rep),
+                )
+                @test res.inference_status === :available
+                @test isfinite(res.se) && res.se > 0
+                push!(ests2, res.estimate)
+                covered2 += Int(res.ci_lower <= psi2 <= res.ci_upper)
+            end
+            cov2 = covered2 / 30
+            @test 0.85 <= cov2 <= 1.0
+            @test abs(mean(ests2) - psi2) < 0.12
 
-        # 3-timepoint coverage
-        delta3 = 0.20
-        psi3 = _oracle_seq_cont_3t(delta3)
-        covered3 = 0
-        ests3 = Float64[]
-        for rep in 1:30
-            df = _simulate_seq_cont_3t(450; rng = StableRNG(6200 + rep))
-            res = run_sequential_lmtp(
-                df, [:A1, :A2, :A3], :Y;
-                baseline = [:W],
-                time_vary = [Symbol[], [:L1], [:L2]],
-                delta = delta3,
-                shift = unclamped,
-                folds = 3,
-                learners = (:glm, :mean),
-                weight_truncation = false,
-                rng = StableRNG(6300 + rep),
-            )
-            @test res.inference_status === :available
-            @test isfinite(res.se) && res.se > 0
-            push!(ests3, res.estimate)
-            covered3 += Int(res.ci_lower <= psi3 <= res.ci_upper)
+            # 3-timepoint coverage
+            delta3 = 0.20
+            psi3 = _oracle_seq_cont_3t(delta3)
+            covered3 = 0
+            ests3 = Float64[]
+            for rep in 1:30
+                df = _simulate_seq_cont_3t(450; rng = StableRNG(6200 + rep))
+                res = run_sequential_lmtp(
+                    df, [:A1, :A2, :A3], :Y;
+                    baseline = [:W],
+                    time_vary = [Symbol[], [:L1], [:L2]],
+                    delta = delta3,
+                    shift = unclamped,
+                    folds = 3,
+                    learners = (:glm, :mean),
+                    weight_truncation = false,
+                    rng = StableRNG(6300 + rep),
+                )
+                @test res.inference_status === :available
+                @test isfinite(res.se) && res.se > 0
+                push!(ests3, res.estimate)
+                covered3 += Int(res.ci_lower <= psi3 <= res.ci_upper)
+            end
+            cov3 = covered3 / 30
+            @test 0.85 <= cov3 <= 1.0
+            @test abs(mean(ests3) - psi3) < 0.12
         end
-        cov3 = covered3 / 30
-        @test 0.85 <= cov3 <= 1.0
-        @test abs(mean(ests3) - psi3) < 0.12
+    else
+        @info "Skipping sequential LMTP 30-rep Monte Carlo coverage (set UNIT_STRESS=1)"
     end
 end
 

@@ -476,3 +476,60 @@ end
     @test fit.score_diagnostics.probability > 0
     @test isnan(fit.se)
 end
+
+@testset "Frontdoor degenerate scores and outcome unit rescaling" begin
+    rng = StableRNG(90210)
+    n = 400
+    w = randn(rng, n)
+    a_bin = Float64.(rand(rng, n) .< 0.5)
+    a_cont = 0.3 .* w .+ randn(rng, n)
+    m_bin = 0.5 .* a_bin .+ 0.3 .* w .+ randn(rng, n)
+    m_cont = 0.25 .* a_cont .+ 0.3 .* w .+ randn(rng, n)
+
+    for (a_vec, m_vec) in ((a_bin, m_bin), (a_cont, m_cont))
+        for y_deg in (zeros(n), fill(5.0, n), 1.5 .+ 2.0 .* w)
+            df_deg = DataFrame(; a = a_vec, m = m_vec, w, y = y_deg)
+            for est in (:onestep, :linear_product)
+                fit_deg = run_frontdoor_estimator(df_deg, :y, :a, :m; covariates = [:w], estimator = est)
+                @test fit_deg.inference_status === :degenerate_score
+                @test isfinite(fit_deg.estimate)
+                @test all(isnan, (fit_deg.se, fit_deg.ci_lower, fit_deg.ci_upper))
+                if est === :onestep
+                    @test all(==(0), values(fit_deg.score_diagnostics))
+                end
+            end
+        end
+    end
+
+    # Small estimable effect remains :available and scale-invariant across 1e-8..1e8.
+    u = randn(rng, n)
+    y_small_base = 0.05 .* m_cont .+ 0.5 .* u .+ 0.3 .* w .+ 0.4 .* randn(rng, n)
+    for est in (:onestep, :linear_product)
+        ref = run_frontdoor_estimator(
+            DataFrame(; a = a_cont, m = m_cont, w, y = y_small_base),
+            :y, :a, :m; covariates = [:w], estimator = est,
+        )
+        @test ref.inference_status === :available
+        @test isfinite(ref.se) && ref.se > 0
+        for y_scale in (1e-8, 1.0, 1e8)
+            scaled = run_frontdoor_estimator(
+                DataFrame(; a = a_cont, m = m_cont, w, y = y_scale .* y_small_base),
+                :y, :a, :m; covariates = [:w], estimator = est,
+            )
+            @test scaled.inference_status === :available
+            @test isapprox(scaled.estimate / y_scale, ref.estimate; rtol = 1e-12)
+            @test isapprox(scaled.se / y_scale, ref.se; rtol = 1e-12)
+            @test isapprox(scaled.ci_lower / y_scale, ref.ci_lower; rtol = 1e-12)
+            @test isapprox(scaled.ci_upper / y_scale, ref.ci_upper; rtol = 1e-12)
+        end
+
+        # Large constant offset (|mean(y)| >> std(y)) stays :available.
+        offset = run_frontdoor_estimator(
+            DataFrame(; a = a_cont, m = m_cont, w, y = 1e13 .+ y_small_base),
+            :y, :a, :m; covariates = [:w], estimator = est,
+        )
+        @test offset.inference_status === :available
+        @test isfinite(offset.se) && offset.se > 0
+        @test isfinite(offset.ci_lower) && isfinite(offset.ci_upper)
+    end
+end
