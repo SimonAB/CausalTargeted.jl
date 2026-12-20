@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-20
+
 ### Added
 
 - `run_iv_estimator` now returns an HC1 Anderson–Rubin confidence set and
