@@ -76,13 +76,18 @@ length-`T` `policies` vector pairing each `A_t` with `ShiftPolicy` or
 
 Returns `estimate`, `se`, `ci_lower`, `ci_upper`, `ic`, `inference_status`,
 per-time `ratios`, `q_policy`, `q_observed`, `score`, `ratio_diagnostics`,
-`positivity`, and `n_changed`. Unclamped continuous or mixed policies with
-`weight_truncation = false` and satisfied positivity report
-`inference_status = :available`; `weight_truncation = true` reports
-`:truncated_weights`, and quantile-clamped continuous policies report
+`cumulative_weight_diagnostics`, `positivity`, and `n_changed`. Unclamped
+continuous or mixed policies with `weight_truncation = false` and satisfied
+positivity report `inference_status = :available`; `weight_truncation = true`
+reports `:truncated_weights`, and quantile-clamped continuous policies report
 `:unsupported_continuous_policy` with `NaN` SE and intervals.
 For entirely categorical sequences, the uncapped route retains `:ok` on
 success. A failed support check takes precedence over `:truncated_weights`.
+`cumulative_weight_diagnostics` summarises the cumulative product weights
+``W_i^{\\mathrm{cum}} = \\prod_{t=1}^T r_{i,t}`` across all visits (`ess`,
+`ess_fraction`, `max_weight`, `max_squared_weight_share`, `concentrated`,
+`warning_reason`), flagging concentration when `ess_fraction < 0.25` or
+`max_squared_weight_share > 0.25`.
 """
 function run_sequential_lmtp(
     data::DataFrame,
@@ -559,6 +564,7 @@ function _run_sequential_continuous_or_mixed_lmtp(
     score, ratio_diagnostics = _assemble_sequential_eif_score(
         Q_policy, Q_observed, ratios, y, policy_history,
     )
+    cumulative_weight_diagnostics = _cumulative_weight_diagnostics(ratios, n)
 
     discrete_idx = findall(is_discrete)
     pos = isempty(discrete_idx) ? (
@@ -628,6 +634,7 @@ function _run_sequential_continuous_or_mixed_lmtp(
         ratios = ratios,
         score = score,
         ratio_diagnostics = ratio_diagnostics,
+        cumulative_weight_diagnostics = cumulative_weight_diagnostics,
         positivity = pos,
         n_changed = n_changed,
     )
@@ -747,6 +754,7 @@ function _run_sequential_discrete_lmtp(
     score, ratio_diagnostics = _assemble_sequential_eif_score(
         Q_policy, Q_observed, ratios, y, policy_history,
     )
+    cumulative_weight_diagnostics = _cumulative_weight_diagnostics(ratios, n)
 
     pos = _sequential_discrete_positivity(a_nat, a_pol)
     n_changed = sum(t -> count(string.(a_nat[t]) .!= string.(a_pol[t])), 1:T)
@@ -766,8 +774,71 @@ function _run_sequential_discrete_lmtp(
         ratios = ratios,
         score = score,
         ratio_diagnostics = ratio_diagnostics,
+        cumulative_weight_diagnostics = cumulative_weight_diagnostics,
         positivity = pos,
         n_changed = n_changed,
+    ))
+end
+
+const _SequentialCumWeightDiag = @NamedTuple{
+    ess::Float64,
+    ess_fraction::Float64,
+    max_weight::Float64,
+    max_squared_weight_share::Float64,
+    concentrated::Bool,
+    warning_reason::Union{Nothing, String},
+}
+
+"""
+    _cumulative_weight_diagnostics(ratios, n) -> NamedTuple
+
+Summarise concentration of the cumulative product weights
+``W_i^{\\mathrm{cum}} = \\prod_{t=1}^T r_{i,t}`` across all visits (`ess`,
+`ess_fraction`, `max_weight`, `max_squared_weight_share`, `concentrated`,
+`warning_reason`). Flags `concentrated = true` when `ess_fraction < 0.25` or
+`max_squared_weight_share > 0.25`.
+"""
+function _cumulative_weight_diagnostics(ratios::Vector{Vector{Float64}}, n::Int)
+    if n <= 0 || isempty(ratios)
+        return _SequentialCumWeightDiag((0.0, 0.0, 0.0, 0.0, false, nothing))
+    end
+    w = ones(Float64, n)
+    for r in ratios
+        w .*= r
+    end
+    if !all(isfinite, w)
+        return _SequentialCumWeightDiag((
+            0.0, 0.0, NaN, NaN, true,
+            "Cumulative treatment weights contain non-finite values.",
+        ))
+    end
+    denom = sum(abs2, w)
+    total = sum(w)
+    max_weight = maximum(w)
+    if denom <= 0.0
+        return _SequentialCumWeightDiag((
+            0.0, 0.0, max_weight, 0.0, true,
+            "Cumulative treatment weights have zero squared norm (ess_fraction = 0.0 < 0.25).",
+        ))
+    end
+    ess = (total^2) / denom
+    ess_fraction = ess / n
+    max_squared_weight_share = maximum(abs2, w) / denom
+    reasons = String[]
+    if ess_fraction < 0.25
+        push!(reasons, "ess_fraction = $(round(ess_fraction; digits = 3)) < 0.25")
+    end
+    if max_squared_weight_share > 0.25
+        push!(reasons, "max_squared_weight_share = $(round(max_squared_weight_share; digits = 3)) > 0.25")
+    end
+    concentrated = !isempty(reasons)
+    warning_reason = concentrated ?
+        "Cumulative treatment weights are concentrated (" * join(reasons, "; ") *
+        "); interval tails may be miscalibrated even when variance ratios are near 1." :
+        nothing
+    return _SequentialCumWeightDiag((
+        ess, ess_fraction, max_weight, max_squared_weight_share,
+        concentrated, warning_reason,
     ))
 end
 

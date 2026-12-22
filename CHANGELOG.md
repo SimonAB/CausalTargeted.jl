@@ -7,8 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-22
+
 ### Added
 
+- `run_sequential_lmtp` exposes `cumulative_weight_diagnostics` (`ess`,
+  `ess_fraction`, `max_weight`, `max_squared_weight_share`, `concentrated`,
+  `warning_reason`) to flag severe cumulative weight concentration across visits.
+- `run_survival_lmtp` exposes `out_of_range_estimate` and `interval_scale`
+  (`:logit`, `:linear_clipped`, `:unavailable`) and warns when a fitted risk
+  falls outside `(0, 1)` and falls back to linear clipped bounds.
 - `run_lmtp_grid(...; retain_influence=true)` can retain labelled, row-aligned
   unit influences and point estimates for joint inference across supported
   unstratified continuous LMTP policies. Stratified and pooled-imputation

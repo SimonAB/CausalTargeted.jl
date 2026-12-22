@@ -207,6 +207,55 @@ end
         @test res.ratio_diagnostics[3].history == [:W, :L1, :L2, :A1, :A2]
     end
 
+    @testset "Cumulative weight concentration diagnostics" begin
+        df = _simulate_seq_cont_2t(600; rng = StableRNG(5301))
+        unclamped = additive_shift_policy(; scale = "raw", lower_q = 0.0, upper_q = 1.0)
+
+        res_mild = run_sequential_lmtp(
+            df, [:A1, :A2], :Y;
+            baseline = [:W],
+            time_vary = [Symbol[], [:L1]],
+            delta = 0.2,
+            shift = unclamped,
+            folds = 3,
+            learners = (:glm, :mean),
+            weight_truncation = false,
+            rng = StableRNG(5302),
+        )
+        d_mild = res_mild.cumulative_weight_diagnostics
+        w_mild = reduce((a, b) -> a .* b, res_mild.ratios)
+        @test d_mild.concentrated === false
+        @test d_mild.warning_reason === nothing
+        @test d_mild.ess ≈ sum(w_mild)^2 / sum(abs2, w_mild)
+        @test d_mild.ess_fraction ≈ d_mild.ess / nrow(df)
+        @test d_mild.ess_fraction >= 0.25
+        @test d_mild.max_weight ≈ maximum(w_mild)
+        @test d_mild.max_squared_weight_share ≈ maximum(abs2, w_mild) / sum(abs2, w_mild)
+        @test d_mild.max_squared_weight_share <= 0.25
+
+        res_large = run_sequential_lmtp(
+            df, [:A1, :A2], :Y;
+            baseline = [:W],
+            time_vary = [Symbol[], [:L1]],
+            delta = 1.5,
+            shift = unclamped,
+            folds = 3,
+            learners = (:glm, :mean),
+            weight_truncation = false,
+            rng = StableRNG(5303),
+        )
+        d_large = res_large.cumulative_weight_diagnostics
+        w_large = reduce((a, b) -> a .* b, res_large.ratios)
+        @test d_large.concentrated === true
+        @test d_large.warning_reason isa String
+        @test !isempty(d_large.warning_reason)
+        @test d_large.ess ≈ sum(w_large)^2 / sum(abs2, w_large)
+        @test d_large.ess_fraction ≈ d_large.ess / nrow(df)
+        @test d_large.max_weight ≈ maximum(w_large)
+        @test d_large.max_squared_weight_share ≈ maximum(abs2, w_large) / sum(abs2, w_large)
+        @test d_large.ess_fraction < 0.25 || d_large.max_squared_weight_share > 0.25
+    end
+
     if get(ENV, "UNIT_STRESS", "0") == "1"
         @testset "30-rep Monte Carlo 95% CI coverage (2- and 3-timepoint)" begin
             unclamped = additive_shift_policy(; scale = "raw", lower_q = 0.0, upper_q = 1.0)

@@ -837,8 +837,21 @@ function _run_survival_lmtp_core(
         is_discrete, cont_shift, positivity, weight_truncation, !isempty(extra_cols),
     )
 
+    out_of_range_estimate = !(0.0 < est < 1.0)
     if inference_status === :available
-        ci_lower, ci_upper = _logit_wald_ci(est, se_val)
+        if !isfinite(est) || !isfinite(se_val) || se_val < 0.0
+            ci_lower, ci_upper = (NaN, NaN)
+            interval_scale = :unavailable
+        elseif !out_of_range_estimate && se_val > 0.0
+            ci_lower, ci_upper = _logit_wald_ci(est, se_val)
+            interval_scale = :logit
+        else
+            ci_lower, ci_upper = _logit_wald_ci(est, se_val)
+            interval_scale = :linear_clipped
+            if out_of_range_estimate
+                @warn "Survival LMTP one-step risk estimate ($est) is outside (0, 1); transformed logit intervals are unavailable and linear Wald bounds clipped to [0, 1] were used."
+            end
+        end
         ic_out = ic_raw
         se_out = se_val
     else
@@ -846,6 +859,7 @@ function _run_survival_lmtp_core(
         ci_upper = NaN
         ic_out = fill(NaN, n)
         se_out = NaN
+        interval_scale = :unavailable
     end
 
     return with_missingness((
@@ -855,6 +869,8 @@ function _run_survival_lmtp_core(
         ci_upper = ci_upper,
         ic = ic_out,
         inference_status = inference_status,
+        out_of_range_estimate = out_of_range_estimate,
+        interval_scale = interval_scale,
         n = n,
         times = h,
         horizon = h,
@@ -887,8 +903,12 @@ Returns finite `se`, `ci_lower`, `ci_upper`, `ic`, and
 imputed); truncated or quantile-clamped paths preserve point estimates and mark
 interval inference unavailable (`NaN`). Because survival and cumulative-incidence
 estimands lie in ``[0, 1]``, `ci_lower` and `ci_upper` use a delta-method
-logit-scale Wald interval (falling back to linear Wald bounds clipped to
-``[0, 1]`` when `estimate <= 0`, `estimate >= 1`, or `se == 0`).
+logit-scale Wald interval (`interval_scale = :logit`) when ``0 < \\hat\\psi < 1``
+and `se > 0`, falling back to linear Wald bounds clipped to ``[0, 1]``
+(`interval_scale = :linear_clipped`) when `estimate <= 0`, `estimate >= 1`, or
+`se == 0`, and `:unavailable` when interval inference is withheld.
+`out_of_range_estimate` records `!(0.0 < estimate < 1.0)` and triggers a warning
+when an available estimate falls outside ``(0, 1)``.
 """
 function run_survival_lmtp(
     data::DataFrame,

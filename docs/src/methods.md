@@ -109,15 +109,22 @@ compare each shift with the conditional treatment SD given the preceding
 history. A modest shift at each visit can still concentrate most of the
 weight on a few subjects. The effective sample size in each entry of
 `ratio_diagnostics` uses the ratio for that visit alone. To check cumulative
-overlap, multiply each subject's ratios across visits before computing
-the effective sample size. For a fitted result `fit` use
+overlap across all visits ``W_i^{\mathrm{cum}} = \prod_{t=1}^T r_{i,t}``,
+inspect `fit.cumulative_weight_diagnostics`, which exposes `ess`,
+`ess_fraction`, `max_weight`, `max_squared_weight_share`, `concentrated`, and
+`warning_reason` directly from `fit.ratios`:
 
 ```julia
 weights = reduce((a, b) -> a .* b, fit.ratios)
 ess_fraction = sum(weights)^2 / (length(weights) * sum(abs2, weights))
+max_squared_weight_share = maximum(abs2, weights) / sum(abs2, weights)
 ```
 
-This fraction describes weight concentration. No universal threshold
+`cumulative_weight_diagnostics.concentrated` is set to `true` (with an
+explanatory `warning_reason`) whenever `ess_fraction < 0.25` or
+`max_squared_weight_share > 0.25`. Even when variance ratios appear near ``1``,
+cumulative ``\mathrm{ESS}/n < 0.2`` can still produce severe upper-tail interval
+misses. This flag describes weight concentration; no universal threshold
 guarantees coverage. Check both tails of the interval under simulated
 histories representative of the intended application. A few extreme
 estimates can dominate both the empirical variance and the mean reported
@@ -126,9 +133,16 @@ variance, even when many intervals miss the target on the same side.
 With a binary endpoint the one-step estimate can fall outside the unit
 interval. `inference_status = :available` indicates that the package
 computed inference under the specified policy. It gives no assurance of
-finite-sample calibration. Clipping an estimate into range before applying
-a logit transformation hides the excursion. Report how often the
-transformation is undefined and compare intervals on the same fits.
+finite-sample calibration. For `run_survival_lmtp`, the result additionally
+exposes `out_of_range_estimate` (`!(0.0 < estimate < 1.0)`) and `interval_scale`
+(`:logit` for interior risks with positive SE, `:linear_clipped` when falling
+back to linear Wald bounds clipped to ``[0, 1]`` outside ``(0, 1)`` or at
+`se == 0`, and `:unavailable` when interval inference is withheld). When an
+available survival or competing-risks estimate falls outside ``(0, 1)``,
+`run_survival_lmtp` logs a warning noting that transformed logit intervals are
+unavailable and linear clipped bounds were used. Clipping an estimate into
+range before applying a logit transformation hides the excursion. Report how
+often the transformation is undefined and compare intervals on the same fits.
 
 Intervals
 are withheld (`NaN` SE and confidence limits) whenever quantile clamping

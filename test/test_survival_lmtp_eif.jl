@@ -216,6 +216,8 @@ end
             rng = StableRNG(102),
         )
         @test res.inference_status === :available
+        @test res.out_of_range_estimate === false
+        @test res.interval_scale === :logit
         @test isfinite(res.estimate)
         @test isfinite(res.se) && res.se > 0
         @test res.se ≈ std(res.ic; corrected = true) / sqrt(res.n) atol = 1e-12
@@ -251,6 +253,7 @@ end
             rng = StableRNG(102),
         )
         @test res_trunc.inference_status === :truncated_weights
+        @test res_trunc.interval_scale === :unavailable
         @test isnan(res_trunc.se) && isnan(res_trunc.ci_lower) && isnan(res_trunc.ci_upper)
         @test all(isnan, res_trunc.ic)
 
@@ -326,6 +329,8 @@ end
             rng = StableRNG(202),
         )
         @test res.inference_status === :available
+        @test res.out_of_range_estimate === false
+        @test res.interval_scale === :logit
         @test isfinite(res.estimate)
         @test isfinite(res.se) && res.se > 0
         @test res.se ≈ std(res.ic; corrected = true) / sqrt(res.n) atol = 1e-12
@@ -610,5 +615,57 @@ end
         @test res_cr.ci_lower ≈ exp_lo atol = 1e-14
         @test res_cr.ci_upper ≈ exp_hi atol = 1e-14
         @test 0.0 < res_cr.ci_lower < res_cr.estimate < res_cr.ci_upper < 1.0
+        @test res_cr.out_of_range_estimate === false
+        @test res_cr.interval_scale === :logit
+    end
+
+    @testset "Out-of-range fitted-risk and interval_scale diagnostics" begin
+        rng_hi = StableRNG(2026)
+        n = 120
+        W = randn(rng_hi, n)
+        pA = 1.0 ./ (1.0 .+ exp.(1.8 .- 0.8 .* W))
+        A1 = [rand(rng_hi) < pA[i] ? "1" : "0" for i in 1:n]
+        S1_hi = [A1[i] == "1" ? Float64(rand(rng_hi) < 0.95) : Float64(rand(rng_hi) < 0.25) for i in 1:n]
+        df_hi = DataFrame(W = W, A1 = A1, S1 = S1_hi)
+        pol = discrete_recode_policy(Dict("0" => "1"); levels = ["0", "1"])
+
+        res_hi = @test_logs (:warn, r"outside \(0, 1\)") run_survival_lmtp(
+            df_hi, [:A1], [:S1];
+            baseline = [:W], policies = pol, folds = 2,
+            learners = (:glm, :mean), learners_trt = (:logistic, :mean),
+            weight_truncation = false, rng = StableRNG(1),
+        )
+        @test res_hi.inference_status === :available
+        @test res_hi.estimate >= 1.0
+        @test res_hi.se > 0.0
+        @test res_hi.out_of_range_estimate === true
+        @test res_hi.interval_scale === :linear_clipped
+        @test 0.0 <= res_hi.ci_lower <= res_hi.ci_upper <= 1.0
+        @test res_hi.ci_upper == 1.0
+
+        # Boundary / non-positive fitted risk (<= 0) triggers warning and :linear_clipped
+        df_zero = DataFrame(W = W, A1 = A1, S1 = zeros(n))
+        res_zero = @test_logs (:warn, r"outside \(0, 1\)") run_survival_lmtp(
+            df_zero, [:A1], [:S1];
+            baseline = [:W], policies = pol, folds = 2,
+            learners = (:glm, :mean), learners_trt = (:logistic, :mean),
+            weight_truncation = false, rng = StableRNG(1),
+        )
+        @test res_zero.inference_status === :available
+        @test res_zero.estimate <= 0.0
+        @test res_zero.out_of_range_estimate === true
+        @test res_zero.interval_scale === :linear_clipped
+        @test res_zero.ci_lower == 0.0 && res_zero.ci_upper == 0.0
+
+        # Withheld inference marks interval_scale === :unavailable (and emits no out-of-range warning)
+        res_zero_trunc = @test_nowarn run_survival_lmtp(
+            df_zero, [:A1], [:S1];
+            baseline = [:W], policies = pol, folds = 2,
+            learners = (:glm, :mean), learners_trt = (:logistic, :mean),
+            weight_truncation = true, rng = StableRNG(1),
+        )
+        @test res_zero_trunc.inference_status === :truncated_weights
+        @test res_zero_trunc.out_of_range_estimate === true
+        @test res_zero_trunc.interval_scale === :unavailable
     end
 end
