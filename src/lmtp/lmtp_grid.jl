@@ -53,6 +53,7 @@ Defaults:
 - `estimator = :tmle` (score-solving; pass `:sdr` / `:eif` / `:itmle` as needed)
 - `epochs = 1` (do not inherit mediation-grid `epochs=30`)
 - `simultaneous = true` adds multiplier-bootstrap simultaneous bands
+- `retain_influence = true` retains row-aligned unit influence columns in DataFrame metadata
 - `parallel = true` when `Threads.nthreads() > 1`
 - `cache_nuisances = true` reuses fold outcome / exposure models across δ
 
@@ -112,8 +113,15 @@ function run_lmtp_grid(
     imputation::Union{Nothing, ImputationDraws} = nothing,
     weight_truncation::Bool = true,
     policy::Union{Nothing, AbstractContinuousPolicy} = nothing,
+    retain_influence::Bool = false,
 )
     validate_contrast_learners(learners_outcome; context = "run_lmtp_grid outcome")
+    retain_influence && !allunique(Float64.(deltas)) && throw(ArgumentError(
+        "retaining influences requires distinct policy shifts",
+    ))
+    retain_influence && stratify_by !== nothing && throw(ArgumentError(
+        "retained LMTP joint influences currently require one unstratified analysis population",
+    ))
     estimator in (:tmle, :itmle, :eif, :aipw, :sdr) || throw(ArgumentError(
         "unsupported LMTP estimator=$estimator; expected :tmle, :itmle, :eif, :aipw, or :sdr",
     ))
@@ -126,6 +134,9 @@ function run_lmtp_grid(
         weight_truncation, positivity, imputation,
     )
     if imputation !== nothing
+        retain_influence && throw(ArgumentError(
+            "retain_influence is unavailable for pooled imputation grids; retain each completed-data fit separately",
+        ))
         return _run_lmtp_grid_imputed(
             data, trt, outcome, imputation;
             baseline = baseline,
@@ -300,6 +311,30 @@ function run_lmtp_grid(
         end
     end
 
+    retained_meta = nothing
+    if retain_influence
+        # Index the original jobs before sorting. Missingness checks can
+        # withhold a previously computed influence curve.
+        by_row = Dict(i => ic for entries in values(stratum_ics) for (i, ic) in entries)
+        valid = findall(==(:available), out.inference_status)
+        sort!(valid; by = i -> out.delta[i])
+        n_units = nrow(df)
+        all(i -> haskey(by_row, i) && length(by_row[i]) == n_units &&
+            all(isfinite, by_row[i]), valid) ||
+            throw(ArgumentError("missing or invalid LMTP influence rows"))
+        unavailable = out[(out.inference_status .!= :available) .&
+                          (out.inference_status .!= :trivial),
+                          [:stratum, :delta, :inference_status]]
+        retained_meta = (
+            labels = [(stratum = string(out.stratum[i]), delta = Float64(out.delta[i])) for i in valid],
+            values = isempty(valid) ? zeros(n_units, 0) : hcat((by_row[i] for i in valid)...),
+            estimate = out.est[valid],
+            ids = collect(1:n_units),
+            interpretation = :sampling,
+            contribution_scale = :unscaled_unit_influence,
+            unavailable = sort!(unavailable, [:stratum, :delta]),
+        )
+    end
     sort!(out, [:stratum, :delta])
     if positivity
         rep = positivity_report(
@@ -310,6 +345,7 @@ function run_lmtp_grid(
         attach_positivity_summary!(out, rep)
     end
     attach_missingness_metadata!(out, miss.meta)
+    retain_influence && metadata!(out, "causal_targeted_lmtp_joint_influence", retained_meta; style = :default)
     return out
 end
 

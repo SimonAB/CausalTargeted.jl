@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `run_lmtp_grid(...; retain_influence=true)` can retain labelled, row-aligned
+  unit influences and point estimates for joint inference across supported
+  unstratified continuous LMTP policies. Stratified and pooled-imputation
+  retention remain unavailable.
+
 ## [0.9.6] - 2026-12-20
 
 ### Added
