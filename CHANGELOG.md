@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unstratified continuous LMTP policies. Stratified and pooled-imputation
   retention remain unavailable.
 
+### Documentation
+
+- Distinguish per-visit and cumulative overlap in sequential LMTP. Explain
+  the limits of Wald intervals and probability transformations for binary outcomes.
+
 ## [0.9.6] - 2026-12-20
 
 ### Added

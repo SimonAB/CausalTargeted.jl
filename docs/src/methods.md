@@ -104,13 +104,33 @@ Observational panels from CausalDynamics `simulate_panel` use the same wide layo
 Latent/filter outputs enter via CausalDynamics `ObservationBridge` /
 `panel_from_latent_series` before the same sequential path.
 
-For continuous sequential shifts, ordinary Wald EIF intervals are well
-calibrated for modest per-step shifts up to ``0.5\text{–}0.7`` exposure SD
-(relative effective sample size ``\mathrm{ESS}/n \ge 0.4``, ``n \ge 600``,
-``\mathrm{folds} = 3\text{–}5``). For larger shifts of ``1.0`` SD per step or
-more (where ``\mathrm{ESS}/n < 0.2``), heavy-tailed products of log-normal
-density ratios cause plug-in Wald SEs to run roughly 3–11% low at ``n \le 600``
-with excess upper-tail misses, even under oracle nuisance models. Intervals
+**Checking uncertainty after successive shifts.** For continuous treatments,
+compare each shift with the conditional treatment SD given the preceding
+history. A modest shift at each visit can still concentrate most of the
+weight on a few subjects. The effective sample size in each entry of
+`ratio_diagnostics` uses the ratio for that visit alone. To check cumulative
+overlap, multiply each subject's ratios across visits before computing
+the effective sample size. For a fitted result `fit` use
+
+```julia
+weights = reduce((a, b) -> a .* b, fit.ratios)
+ess_fraction = sum(weights)^2 / (length(weights) * sum(abs2, weights))
+```
+
+This fraction describes weight concentration. No universal threshold
+guarantees coverage. Check both tails of the interval under simulated
+histories representative of the intended application. A few extreme
+estimates can dominate both the empirical variance and the mean reported
+variance, even when many intervals miss the target on the same side.
+
+With a binary endpoint the one-step estimate can fall outside the unit
+interval. `inference_status = :available` indicates that the package
+computed inference under the specified policy. It gives no assurance of
+finite-sample calibration. Clipping an estimate into range before applying
+a logit transformation hides the excursion. Report how often the
+transformation is undefined and compare intervals on the same fits.
+
+Intervals
 are withheld (`NaN` SE and confidence limits) whenever quantile clamping
 applies (`inference_status = :unsupported_continuous_policy`) or weight
 truncation is active (`inference_status = :truncated_weights`), while failed
