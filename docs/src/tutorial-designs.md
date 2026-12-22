@@ -114,7 +114,7 @@ true coefficient. Weak first-stage relevance does not change that test's
 reference distribution asymptotically. [Anderson & Rubin (1949)](https://doi.org/10.1214/aoms/1177730090),
 [Andrews, Cheng & Guggenberger (2020), §3](https://doi.org/10.1016/j.jeconom.2020.04.027)
 
-```@example
+```@example iv-membership
 using CausalTargeted, DataFrames, Random
 
 rng = Xoshiro(13)
@@ -141,6 +141,27 @@ robust first-stage F statistic is below 10. This threshold is a heuristic, and
 the Anderson–Rubin set is computed regardless of F. If the sample first-stage
 coefficient is numerically zero, the set is still computed and the 2SLS output
 is marked `:unavailable`. [Andrews, Stock & Sun (2019), §§4–5](https://doi.org/10.1146/annurev-economics-080218-025643)
+
+Check membership in the union of intervals. For example, to determine whether
+zero belongs to the confidence set in the preceding example, use
+
+```@example iv-membership
+any(lo <= 0 <= hi for (lo, hi) in fit.confidence_set)
+```
+
+For two disjoint tails, a value in the gap was rejected. Reporting only the
+outer endpoints would fill that gap. An all-real set excludes no candidate,
+so even a procedure with good repeated-sampling coverage can give little
+information about the effect. An empty set records a completed test that
+rejected every candidate. Keep it distinct from a failed fit or a missing
+confidence set. A singular instrument design raises an error before inversion.
+
+When assessing a study design by simulation, report how often each shape
+occurs alongside coverage. Label summaries of finite widths with the number
+of bounded sets contributing to them. Under pronounced heteroskedasticity,
+check the finite-sample behaviour of the HC1 test at the intended sample
+size. Its asymptotic reference alone cannot establish that the nominal
+coverage holds in a small sample.
 
 [`run_frontdoor_estimator`](@ref) uses a single mediator satisfying Pearl’s
 front-door criterion given the specified covariates. It uses parametric

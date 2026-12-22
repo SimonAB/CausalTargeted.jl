@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Distinguish per-visit and cumulative overlap in sequential LMTP. Explain
   the limits of Wald intervals and probability transformations for binary outcomes.
+- Show how to check membership of a disconnected Anderson–Rubin set and
+  distinguish empty sets from unavailable inference in IV simulations.
 
 ## [0.9.6] - 2026-12-20
 
