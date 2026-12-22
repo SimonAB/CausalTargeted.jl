@@ -256,6 +256,15 @@ using Test
         @test isempty(solve(1.0, 0.0, 1.0))
         @test isempty(solve(0.0, 0.0, 1.0))
         @test solve(0.0, 0.0, 0.0) == [(-Inf, Inf)]
+        # Tiny positive discriminants for a < 0 must never yield touching tails lo == hi.
+        tiny_norm = solve(-Float64(2^52 - 1), Float64(2^53 - 1), -Float64(2^52))
+        @test tiny_norm == [(-Inf, Inf)] || (length(tiny_norm) == 2 && tiny_norm[1][2] < tiny_norm[2][1])
+        tiny_sub = solve(
+            -ldexp(Float64(2^52 - 2), -52),
+            ldexp(Float64(2^53 - 3), -537),
+            -ldexp(Float64(2^52 - 1), -1022),
+        )
+        @test tiny_sub == [(-Inf, Inf)] || (length(tiny_sub) == 2 && tiny_sub[1][2] < tiny_sub[2][1])
 
         rng = StableRNG(835)
         n = 400

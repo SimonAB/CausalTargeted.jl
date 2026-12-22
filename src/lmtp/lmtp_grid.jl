@@ -53,7 +53,7 @@ Defaults:
 - `estimator = :tmle` (score-solving; pass `:sdr` / `:eif` / `:itmle` as needed)
 - `epochs = 1` (do not inherit mediation-grid `epochs=30`)
 - `simultaneous = true` adds multiplier-bootstrap simultaneous bands
-- `retain_influence = true` retains row-aligned unit influence columns in DataFrame metadata
+- `retain_influence = false` (`true` retains row-aligned unit influence columns in DataFrame metadata)
 - `parallel = true` when `Threads.nthreads() > 1`
 - `cache_nuisances = true` reuses fold outcome / exposure models across δ
 
@@ -116,7 +116,10 @@ function run_lmtp_grid(
     retain_influence::Bool = false,
 )
     validate_contrast_learners(learners_outcome; context = "run_lmtp_grid outcome")
-    retain_influence && !allunique(Float64.(deltas)) && throw(ArgumentError(
+    all(isfinite, deltas) || throw(ArgumentError(
+        "LMTP grid deltas must be finite",
+    ))
+    retain_influence && !allunique(x -> iszero(x) ? 0.0 : x, Float64.(deltas)) && throw(ArgumentError(
         "retaining influences requires distinct policy shifts",
     ))
     retain_influence && stratify_by !== nothing && throw(ArgumentError(
@@ -454,10 +457,11 @@ function _lmtp_delta_job(
     end
     req = diag.requested_shift
     if !isfinite(req)
-        return _lmtp_row(d, NaN, NaN, NaN, NaN, diag, lower_q, upper_q, sd_a;
+        return _lmtp_row(d, NaN, NaN, NaN, NaN, diag, NaN, NaN, sd_a;
             stratum = stratum,
             targeting_kind = _lmtp_targeting_kind(kwargs[:estimator]),
-            weight_truncation = kwargs[:weight_truncation]), nothing, nothing
+            weight_truncation = kwargs[:weight_truncation],
+            inference_status = :unsupported_continuous_policy), nothing, nothing
     end
     a_shift = fixed_policy ? apply_policy_values(
         a, d, policy; stratum_mask = pooled ? stratum_mask : nothing,

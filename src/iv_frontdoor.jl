@@ -192,7 +192,10 @@ function _iv_quadratic_set(a::Float64, b::Float64, c::Float64)
     # Use the product of the roots for the one prone to cancellation.
     q = -(b + copysign(sqrt(discriminant), b)) / 2
     lower, upper = minmax(q / a, c / q)
-    return a > 0.0 ? [(lower, upper)] : [(-Inf, lower), (upper, Inf)]
+    if a > 0.0
+        return [(lower, upper)]
+    end
+    return lower == upper ? all_real : [(-Inf, lower), (upper, Inf)]
 end
 
 function _iv_anderson_rubin_set(π_y, π_a, scores_y, scores_a, level)

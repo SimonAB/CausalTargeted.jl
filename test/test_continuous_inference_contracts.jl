@@ -50,6 +50,43 @@ import CausalDynamics, CausalTargeted
     )
     @test_throws ArgumentError CausalTargeted.run_lmtp_grid(
         data, :A, :Y; baseline=[:W], deltas=[0.2,0.2], retain_influence=true)
+    @test_throws ArgumentError CausalTargeted.run_lmtp_grid(
+        data, :A, :Y; baseline=[:W], deltas=[-0.0, 0.0], policy=policy,
+        weight_truncation=false, retain_influence=true)
+    @test_throws ArgumentError CausalTargeted.run_lmtp_grid(
+        data, :A, :Y; baseline=[:W], deltas=[NaN], policy=policy,
+        weight_truncation=false)
+    @test_throws ArgumentError CausalTargeted.run_lmtp_grid(
+        data, :A, :Y; baseline=[:W], deltas=[Inf], policy=policy,
+        weight_truncation=false)
+    @test_throws ArgumentError CausalTargeted.run_lmtp_grid(
+        data, :A, :Y; baseline=[:W], deltas=[NaN])
+
+    default_grid = CausalTargeted.run_lmtp_grid(
+        data, :A, :Y; baseline = [:W], deltas = [0.0, 0.2],
+        folds = 2, simultaneous = false, policy = policy,
+        weight_truncation = false,
+        learners_outcome = (:glm,), learners_trt = (:glm,),
+        parallel = false, rng = StableRNG(904),
+    )
+    @test metadata(default_grid, "causal_targeted_lmtp_joint_influence", nothing) === nothing
+
+    # Non-finite requested_shift in a degenerate stratum (stratum_sd with constant exposure)
+    const_stratum_df = vcat(
+        DataFrames.transform(data[1:90, :], :W => (_ -> "varying") => :G),
+        DataFrame(W = data.W[91:180], A = fill(0.5, 90), Y = data.Y[91:180], G = fill("constant", 90)),
+    )
+    degen_grid = @test_logs (:warn, r"Hard-clamped continuous LMTP") CausalTargeted.run_lmtp_grid(
+        const_stratum_df, :A, :Y;
+        baseline = [:W], stratify_by = :G, shift_scale = "stratum_sd",
+        deltas = [0.0, 0.2], folds = 2, simultaneous = false,
+        learners_outcome = (:glm,), learners_trt = (:glm,),
+        parallel = false, rng = StableRNG(905),
+    )
+    const_nz = only(eachrow(degen_grid[(degen_grid.stratum .== "constant") .& (degen_grid.delta .== 0.2), :]))
+    @test const_nz.inference_status === :unsupported_continuous_policy
+    @test isnan(const_nz.lower_q) && isnan(const_nz.upper_q)
+    @test isnan(const_nz.est) && isnan(const_nz.se)
     # DataFrame default metadata is intentionally not copied to a row subset.
     subset = grid[grid.delta .== 0.2, :]
     @test metadata(subset, "causal_targeted_lmtp_joint_influence", nothing) === nothing
