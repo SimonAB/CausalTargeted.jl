@@ -104,6 +104,7 @@ println(stderr, "TEST_IMPORTS_DONE (group=$(_TEST_GROUP))"); flush(stderr)
         @include_test "test_spatial.jl"
         @include_test "test_did_covariance.jl"
         @include_test "test_did_transport_dr.jl"
+        @include_test "test_did_single_unit.jl"
         @include_test "test_sensitivity_bounds.jl"
         @include_test "test_iv_frontdoor.jl"
         @include_test "test_proximal.jl"

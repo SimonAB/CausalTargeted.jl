@@ -64,6 +64,13 @@ with an OLS control-change model, clipped logistic propensities and a
 parametric sandwich. The default unconditional fit relies on parallel
 untreated trends without covariate adjustment.
 
+With one treated unit (a single state adopting a policy, say) the estimators
+return the contrast but report `NaN` for the standard error and interval,
+since the data hold no information on variation between treated units. Methods
+for few treated units rest on additional assumptions, for example
+[Conley & Taber (2011)](https://doi.org/10.1162/REST_a_00049), and are not
+implemented here.
+
 [`run_did_staggered`](@ref) applies these comparisons to cohort–time cells.
 `:not_yet_treated` selects units that remain untreated through the comparison
 visit, including the never-treated. Identification requires an appropriate

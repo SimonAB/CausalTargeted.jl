@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.8] - 2026-12-23
+
+### Fixed
+
+- `run_did_2x2`, `run_did_staggered` and `aggregate_did` no longer treat an arm
+  with a single unit as having zero variance. The point estimate is unchanged,
+  while `se` and interval bounds are now `NaN` (and `aggregate_did` reports
+  `covariance_status = :unavailable`). Earlier versions understated the
+  standard error in such designs, for example one treated state.
+
+### Documentation
+
+- Describe `lalonde_nsw.csv` as an observational comparison, not the experimental
+  sample, and add the experimental fixture `nsw_experimental.csv`.
+- Update the NHEFS case-study figures to the confounder set of *What If*.
+
 ## [0.9.7] - 2026-12-22
 
 ### Added

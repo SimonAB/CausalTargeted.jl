@@ -74,16 +74,16 @@ Static two-year contrasts miss post-pulse reinfection bounce-back (`+9.66` pp pr
 
 *Primary source:* Hernán, M. A., & Robins, J. M. (2020). *Causal Inference: What If*. Chapman & Hall/CRC. Public extract: [`causaldata::nhefs`](https://vincentarelbundock.github.io/Rdatasets/doc/causaldata/nhefs.html).
 
-Complete-case analysis of quitting smoking (`qsmk`) on 11-year weight change (`wt82_71`) with covariates `sex`, `race`, `age`, `school`, `smokeintensity`, `smokeyrs`, `exercise`, and `active` (`N = 1{,}566`).
+Complete-case analysis of quitting smoking (`qsmk`) on 11-year weight change (`wt82_71`) with the confounders of the book (`sex`, `race`, `age`, `education`, `smokeintensity`, `smokeyrs`, `exercise`, `active` and baseline weight `wt71`, with quadratic terms and, in the g-formula, a `qsmk × smokeintensity` interaction; `N = 1{,}566`).
 
 | Estimator | R 4.6.1 | Julia 1.13.4 | Max ``|\text{R} - \text{Julia}|`` |
 |:--|--:|--:|--:|
 | Naive mean contrast | +2.541 kg | +2.541 kg | `2.22e-15` |
-| Stabilised IPW | +3.238 kg | +3.238 kg | `2.94e-13` |
-| Linear g-formula | +3.287 kg | +3.287 kg | `2.00e-14` |
-| CausalTargeted one-step g-comp | — | +3.126 kg (SE `0.545`) | — |
+| Stabilised IPW | +3.441 kg | +3.441 kg | `8.29e-13` |
+| Linear g-formula | +3.517 kg | +3.517 kg | `4.44e-16` |
+| CausalTargeted one-step g-comp | — | +3.417 kg (SE `0.528`) | — |
 
-Warmed IPW / g-formula kernels (31 runs on the same arm64 host; Julia ``--threads=1`` against serial R): medians `5.0` / `2.0` ms in R versus `0.44` / `0.22` ms in Julia (~11× / ~9×). These complete-case kernels are small, so absolute times are modest; the single-thread ratios still place the Julia arithmetic on an equal footing with R. An annual `DiscreteTimeCDM` in the companion CDCS scripts contrasts sustained abstinence versus a one-year quit pulse (sustained-versus-continue year-11 weight gain `+3.50` kg under the calibrated drifts). That CDM is parameterised to the observational *order of magnitude* of the IPW contrast, not a fitted epidemiological weight model; the pulse-versus-sustained comparison is structural, not a calibrated forecast. Scripts: [`scripts/showcases/nhefs`](https://github.com/SimonAB/causal-dynamics-book/tree/main/scripts/showcases/nhefs).
+Warmed IPW / g-formula kernels (31 runs on the same arm64 host; Julia ``--threads=1`` against serial R): medians `6.0` / `4.0` ms in R versus `0.54` / `0.38` ms in Julia (~11× / ~10×). These complete-case kernels are small, so absolute times are modest; the single-thread ratios still place the Julia arithmetic on an equal footing with R. An annual `DiscreteTimeCDM` in the companion CDCS scripts contrasts sustained abstinence versus a one-year quit pulse under assumed drifts. Its year-11 contrast of `+3.50` kg is the drift difference put into the model, chosen near the IPW estimate; it illustrates how schedules are stated and is not a further estimate or forecast. Scripts: [`scripts/showcases/nhefs`](https://github.com/SimonAB/causal-dynamics-book/tree/main/scripts/showcases/nhefs).
 
 ## California Proposition 99 (Abadie, Diamond & Hainmueller, 2010)
 
@@ -91,16 +91,16 @@ Warmed IPW / g-formula kernels (31 runs on the same arm64 host; Julia ``--thread
 
 | Estimator | R | Julia (`run_did_2x2` / matching SC) | Max ``|\text{R} - \text{Julia}|`` |
 |:--|--:|--:|--:|
-| 2×2 DiD ATT (1988 vs 2000) | −26.811 packs (SE `2.157`) | −26.811 packs (SE `2.157`) | `1.42e-14` |
+| 2×2 DiD ATT (1988 vs 2000) | −26.811 packs | −26.811 packs | `1.42e-14` |
 | Synthetic-control post mean gap (1989–2000) | −18.997 packs | −18.997 packs | `6.62e-10` (weights `7.39e-12`) |
 
-Pre-treatment MSPE on packs-per-capita (1970–1988) was `2.91`. Warmed synthetic-control fits on the same arm64 host (11 runs; Julia ``--threads=1`` against serial R): R median `481` ms versus Julia `31.4` ms (~15×). The 2×2 DiD panel is tiny enough that R’s wall-clock timer sits on its floor; we therefore treat DiD as a parity check and report speed for the synthetic-control programme, which is the heavier shared kernel. The synthetic control here is a packs-only projected-gradient fit on the donor pool (no Abadie–Diamond–Hainmueller covariates); the ``≈ −19`` pack post-period gap is in the published ballpark, not a line-for-line `Synth` replication. Scripts: [`scripts/showcases/prop99`](https://github.com/SimonAB/causal-dynamics-book/tree/main/scripts/showcases/prop99).
+No standard error is reported for the DiD contrast: with one treated state, variation between treated units cannot be estimated. Pre-treatment MSPE on packs-per-capita (1970–1988) was `2.91`. Warmed synthetic-control fits on the same arm64 host (11 runs; Julia ``--threads=1`` against serial R): R median `481` ms versus Julia `31.4` ms (~15×). The 2×2 DiD panel is tiny enough that R’s wall-clock timer sits on its floor; we therefore treat DiD as a parity check and report speed for the synthetic-control programme, which is the heavier shared kernel. The synthetic control here is a packs-only projected-gradient fit on the donor pool (no Abadie–Diamond–Hainmueller covariates); the ``≈ −19`` pack post-period gap is in the published ballpark, not a line-for-line `Synth` replication. Scripts: [`scripts/showcases/prop99`](https://github.com/SimonAB/causal-dynamics-book/tree/main/scripts/showcases/prop99).
 
 ![DiD SWIG visual grammar for the two-period never-treated contrast](assets/showcases/prop99_did_swig.svg)
 
-## LaLonde NSW and JOBS II (fixture elevations)
+## LaLonde NSW and JOBS II
 
 Committed fixtures under [`docs/data/`](https://github.com/SimonAB/CausalTargeted.jl/tree/main/docs/data) are now mirrored as standalone CDCS showcases:
 
-- **LaLonde NSW** ([`scripts/showcases/lalonde`](https://github.com/SimonAB/causal-dynamics-book/tree/main/scripts/showcases/lalonde)): `run_gcomp` ATE on `re78` matches the stress freeze `1018.82` (abs diff `1.7e-3` under seed `44`).
+- **LaLonde NSW** ([`scripts/showcases/lalonde`](https://github.com/SimonAB/causal-dynamics-book/tree/main/scripts/showcases/lalonde)): the randomised comparison (445 men) gives $1,794 unadjusted and $1,755 (SE 749) by one-step g-computation. An observational comparison with the same treated men and survey comparison units (`MatchIt::lalonde`, 614 rows) gives −$635 unadjusted and $1,019 by plug-in g-computation, the value held as the stress freeze.
 - **JOBS II mediation** ([`scripts/showcases/jobs_ii`](https://github.com/SimonAB/causal-dynamics-book/tree/main/scripts/showcases/jobs_ii)): `CausalMediation.run_mediation_grid` for `treat → job_seek → depress2` on the first 400 rows of `mediation_jobs.csv`. The present grid reports weak overlap / unsupported-policy status under the default shift encoding; treat it as a fixture elevation and API smoke path, not a polished natural-effects claim.
