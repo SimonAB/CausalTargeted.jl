@@ -169,21 +169,79 @@ function _hajek_cluster_mean_ic(
     return mu_hat, phi
 end
 
+function _solve_targeted_probs(
+    scores::AbstractVector{Float64},
+    alpha::Float64,
+    strength::Float64,
+    clip::Float64,
+)::Vector{Float64}
+    n = length(scores)
+    n == 0 && return Float64[]
+    s_std = length(scores) > 1 ? std(scores) : 0.0
+    if !isfinite(s_std) || s_std <= 1e-12 || strength == 0.0
+        return fill(clamp(alpha, clip, 1.0 - clip), n)
+    end
+    z = (scores .- mean(scores)) ./ s_std
+    # Bisection for gamma such that mean(logistic(gamma + strength * z)) == alpha
+    lo, hi = -30.0, 30.0
+    for _ in 1:80
+        mid = 0.5 * (lo + hi)
+        m = 0.0
+        @inbounds for i in 1:n
+            m += 1.0 / (1.0 + exp(-(mid + strength * z[i])))
+        end
+        m /= n
+        if m < alpha
+            lo = mid
+        else
+            hi = mid
+        end
+    end
+    gamma = 0.5 * (lo + hi)
+    probs = Vector{Float64}(undef, n)
+    @inbounds for i in 1:n
+        p_i = 1.0 / (1.0 + exp(-(gamma + strength * z[i])))
+        probs[i] = clamp(p_i, clip, 1.0 - clip)
+    end
+    return probs
+end
+
 function _interference_summary(
     est::Float64,
     ic::Vector{Float64},
     K::Int,
-    level::Float64,
+    level::Float64;
+    block_groups::Union{Nothing, Vector{Vector{Int}}} = nothing,
 )
     ic_c = ic .- mean(ic)
-    var_est = sum(abs2, ic_c) / (K * (K - 1))
+    if block_groups === nothing
+        df = max(1, K - 1)
+        var_est = sum(abs2, ic_c) / (K * (K - 1))
+    else
+        B = length(block_groups)
+        df = max(1, K - B)
+        ss = 0.0
+        for idxs in block_groups
+            kb = length(idxs)
+            kb >= 2 || continue
+            mb = mean(@view ic_c[idxs])
+            b_ss = 0.0
+            for idx in idxs
+                d = ic_c[idx] - mb
+                b_ss += d * d
+            end
+            ss += (kb / (kb - 1)) * b_ss
+        end
+        var_est = ss / (K * K)
+    end
     se = sqrt(max(var_est, 0.0))
-    crit = quantile(Distributions.TDist(K - 1), 1.0 - (1.0 - level) / 2.0)
+    crit = quantile(Distributions.TDist(df), 1.0 - (1.0 - level) / 2.0)
     return (;
         estimate = est,
         se = se,
         ci_lower = est - crit * se,
         ci_upper = est + crit * se,
+        df = df,
         cluster_ic = ic_c,
     )
 end
@@ -199,13 +257,23 @@ end
         level::Float64 = 0.95,
         clip::Float64 = 1e-3,
         handle_missing::Symbol = :drop,
+        blocks::Union{Nothing, Symbol, AbstractVector} = nothing,
+        allocation::Symbol = :bernoulli,
+        target_scores::Union{Nothing, Symbol, AbstractVector{<:Real}} = nothing,
+        target_strength::Real = 1.0,
     ) -> NamedTuple
 
 Estimate direct, spillover (indirect), total, and overall causal effects under
 partial interference with independent clusters ``k = 1, \\dots, K`` and Type-B
-Bernoulli allocation probabilities ``(\\alpha_0, \\alpha_1)`` (Hudgens & Halloran
-2008, *JASA*, doi:10.1198/016214508000000292; Tchetgen Tchetgen & VanderWeele
-2012, *Stat. Methods Med. Res.*, doi:10.1177/0962280210386779).
+Bernoulli (`allocation = :bernoulli`, default) or trait-targeted logistic-tilted
+(`allocation = :targeted` with `target_scores` and `target_strength`) allocation
+probabilities ``(\\alpha_0, \\alpha_1)`` (Hudgens & Halloran 2008, *JASA*,
+doi:10.1198/016214508000000292; Tchetgen Tchetgen & VanderWeele 2012, *Stat.
+Methods Med. Res.*, doi:10.1177/0962280210386779).
+
+When `blocks` is supplied (a column name or vector constant within each cluster),
+cluster-level variance is stratified by block (demeaning cluster influence curves
+within each block and using ``t_{K - B}`` critical values).
 
 Individual treatment propensity ``\\hat{e}_{ki} = \\widehat{\\Pr}(A_{ki} = 1 \\mid X_{ki})``
 is fitted by pooled logistic regression when `covariates` is non-empty (or the
@@ -241,6 +309,10 @@ function run_partial_interference(
     level::Float64 = 0.95,
     clip::Float64 = 1e-3,
     handle_missing::Symbol = :drop,
+    blocks::Union{Nothing, Symbol, AbstractVector} = nothing,
+    allocation::Symbol = :bernoulli,
+    target_scores::Union{Nothing, Symbol, AbstractVector{<:Real}} = nothing,
+    target_strength::Real = 1.0,
 )
     covs = collect(Symbol, covariates)
     alpha0 = Float64(allocation_probs[1])
@@ -257,6 +329,17 @@ function run_partial_interference(
     handle_missing in (:drop, :ipcw) || throw(ArgumentError(
         "handle_missing must be :drop or :ipcw; got :$handle_missing",
     ))
+    allocation in (:bernoulli, :targeted) || throw(ArgumentError(
+        "allocation must be :bernoulli or :targeted; got :$allocation",
+    ))
+    if allocation === :targeted
+        target_scores !== nothing || throw(ArgumentError(
+            "allocation = :targeted requires target_scores (column Symbol or numeric vector)",
+        ))
+        isfinite(Float64(target_strength)) || throw(ArgumentError(
+            "target_strength must be finite; got $target_strength",
+        ))
+    end
 
     hasproperty(data, outcome) || throw(ArgumentError("outcome column :$outcome not found in data"))
     hasproperty(data, treatment) || throw(ArgumentError("treatment column :$treatment not found in data"))
@@ -264,13 +347,43 @@ function run_partial_interference(
     for c in covs
         hasproperty(data, c) || throw(ArgumentError("covariate column :$c not found in data"))
     end
+    if blocks isa Symbol
+        hasproperty(data, blocks) || throw(ArgumentError("blocks column :$blocks not found in data"))
+    elseif blocks !== nothing
+        length(blocks) == nrow(data) || throw(ArgumentError("blocks vector length must match nrow(data)"))
+    end
+    if target_scores isa Symbol
+        hasproperty(data, target_scores) || throw(ArgumentError("target_scores column :$target_scores not found in data"))
+    elseif target_scores !== nothing
+        length(target_scores) == nrow(data) || throw(ArgumentError("target_scores vector length must match nrow(data)"))
+    end
     treatment === outcome && throw(ArgumentError("treatment and outcome must be distinct columns"))
     cluster === outcome && throw(ArgumentError("cluster and outcome must be distinct columns"))
     cluster === treatment && throw(ArgumentError("cluster and treatment must be distinct columns"))
 
-    req_base = unique(vcat([treatment, cluster], covs))
+    df_in = DataFrame(data; copycols = false)
+    block_col = nothing
+    if blocks isa Symbol
+        block_col = blocks
+    elseif blocks !== nothing
+        block_col = gensym(:pi_blocks)
+        df_in = copy(df_in)
+        df_in[!, block_col] = collect(blocks)
+    end
+    score_col = nothing
+    if target_scores isa Symbol
+        score_col = target_scores
+    elseif target_scores !== nothing
+        score_col = gensym(:pi_target_scores)
+        df_in === data && (df_in = copy(df_in))
+        df_in[!, score_col] = Float64.(target_scores)
+    end
+
+    req_base = unique(vcat([treatment, cluster], covs,
+        block_col === nothing ? Symbol[] : [block_col],
+        score_col === nothing ? Symbol[] : [score_col]))
     req_all = unique(vcat([outcome], req_base))
-    df_work = handle_missing === :drop ? dropmissing(data, req_all) : dropmissing(data, req_base)
+    df_work = handle_missing === :drop ? dropmissing(df_in, req_all) : dropmissing(df_in, req_base)
     n_work = nrow(df_work)
     n_work > 0 || throw(ArgumentError("no complete rows remain after handle_missing=:$handle_missing"))
 
@@ -343,10 +456,43 @@ function run_partial_interference(
     log_1ma1 = log1p(-alpha1)
     upper_clip = 1.0 - Float64(clip)
 
+    # Resolve optional block stratification (constant within cluster)
+    block_groups = nothing
+    if block_col !== nothing
+        b_raw = df_work[!, block_col]
+        b_map = Dict{Any, Vector{Int}}()
+        b_order = Any[]
+        for k in 1:K
+            rows = cluster_rows[k]
+            b0 = b_raw[rows[1]]
+            all(r -> b_raw[r] == b0, rows) || throw(ArgumentError(
+                "blocks must be constant within every cluster (cluster $(cluster_ids[k]) spans multiple blocks)",
+            ))
+            if !haskey(b_map, b0)
+                b_map[b0] = Int[]
+                push!(b_order, b0)
+            end
+            push!(b_map[b0], k)
+        end
+        block_groups = [b_map[b] for b in b_order]
+        any(g -> length(g) >= 2, block_groups) || throw(ArgumentError(
+            "blocked variance requires at least one block with >= 2 clusters",
+        ))
+    end
+
+    scores_vec = score_col === nothing ? Float64[] : Float64.(df_work[!, score_col])
+
     @inbounds for k in 1:K
         rows = cluster_rows[k]
         nk = length(rows)
         inv_nk = 1.0 / nk
+
+        pi_a0 = allocation === :targeted ?
+            _solve_targeted_probs(scores_vec[rows], alpha0, Float64(target_strength), Float64(clip)) :
+            Float64[]
+        pi_a1 = allocation === :targeted ?
+            _solve_targeted_probs(scores_vec[rows], alpha1, Float64(target_strength), Float64(clip)) :
+            Float64[]
 
         ell_a0 = 0.0
         ell_a1 = 0.0
@@ -354,19 +500,23 @@ function run_partial_interference(
         sum_y_a1 = 0.0
         sum_w_a0 = 0.0
         sum_w_a1 = 0.0
-        for i in rows
+        for (pos, i) in enumerate(rows)
             ai = a[i]
             ei = e_hat[i]
             eraw_i = e_raw[i]
             wi = obs_w[i]
+            la0 = allocation === :targeted ? log(pi_a0[pos]) : log_a0
+            l1ma0 = allocation === :targeted ? log1p(-pi_a0[pos]) : log_1ma0
+            la1 = allocation === :targeted ? log(pi_a1[pos]) : log_a1
+            l1ma1 = allocation === :targeted ? log1p(-pi_a1[pos]) : log_1ma1
             if ai == 1.0
-                ell_a0 += log_a0 - log(ei)
-                ell_a1 += log_a1 - log(ei)
+                ell_a0 += la0 - log(ei)
+                ell_a1 += la1 - log(ei)
                 sum_w_a1 += wi
                 sum_y_a1 += wi * y[i]
             else
-                ell_a0 += log_1ma0 - log1p(-ei)
-                ell_a1 += log_1ma1 - log1p(-ei)
+                ell_a0 += l1ma0 - log1p(-ei)
+                ell_a1 += l1ma1 - log1p(-ei)
                 sum_w_a0 += wi
                 sum_y_a0 += wi * y[i]
             end
@@ -429,18 +579,18 @@ function run_partial_interference(
         positivity_ok,
     )
 
-    de1_res = _interference_summary(mu_1_a1 - mu_0_a1, phi_1_a1 .- phi_0_a1, K, Float64(level))
-    de0_res = _interference_summary(mu_1_a0 - mu_0_a0, phi_1_a0 .- phi_0_a0, K, Float64(level))
-    ie_res = _interference_summary(mu_0_a1 - mu_0_a0, phi_0_a1 .- phi_0_a0, K, Float64(level))
-    te_res = _interference_summary(mu_1_a1 - mu_0_a0, phi_1_a1 .- phi_0_a0, K, Float64(level))
-    oe_res = _interference_summary(mu_a1 - mu_a0, phi_a1 .- phi_a0, K, Float64(level))
+    de1_res = _interference_summary(mu_1_a1 - mu_0_a1, phi_1_a1 .- phi_0_a1, K, Float64(level); block_groups)
+    de0_res = _interference_summary(mu_1_a0 - mu_0_a0, phi_1_a0 .- phi_0_a0, K, Float64(level); block_groups)
+    ie_res = _interference_summary(mu_0_a1 - mu_0_a0, phi_0_a1 .- phi_0_a0, K, Float64(level); block_groups)
+    te_res = _interference_summary(mu_1_a1 - mu_0_a0, phi_1_a1 .- phi_0_a0, K, Float64(level); block_groups)
+    oe_res = _interference_summary(mu_a1 - mu_a0, phi_a1 .- phi_a0, K, Float64(level); block_groups)
 
-    mu00_res = _interference_summary(mu_0_a0, phi_0_a0, K, Float64(level))
-    mu10_res = _interference_summary(mu_1_a0, phi_1_a0, K, Float64(level))
-    mu01_res = _interference_summary(mu_0_a1, phi_0_a1, K, Float64(level))
-    mu11_res = _interference_summary(mu_1_a1, phi_1_a1, K, Float64(level))
-    mua0_res = _interference_summary(mu_a0, phi_a0, K, Float64(level))
-    mua1_res = _interference_summary(mu_a1, phi_a1, K, Float64(level))
+    mu00_res = _interference_summary(mu_0_a0, phi_0_a0, K, Float64(level); block_groups)
+    mu10_res = _interference_summary(mu_1_a0, phi_1_a0, K, Float64(level); block_groups)
+    mu01_res = _interference_summary(mu_0_a1, phi_0_a1, K, Float64(level); block_groups)
+    mu11_res = _interference_summary(mu_1_a1, phi_1_a1, K, Float64(level); block_groups)
+    mua0_res = _interference_summary(mu_a0, phi_a0, K, Float64(level); block_groups)
+    mua1_res = _interference_summary(mu_a1, phi_a1, K, Float64(level); block_groups)
 
     return (;
         direct_alpha1 = de1_res,
@@ -465,9 +615,11 @@ function run_partial_interference(
             overall = oe_res.cluster_ic,
         ),
         K = K,
+        n_blocks = block_groups === nothing ? 0 : length(block_groups),
         n_obs = count(r_obs),
         n_rows = n_work,
         cluster_ids = cluster_ids,
+        allocation = allocation,
         allocation_probs = (alpha0, alpha1),
         level = Float64(level),
         clip = Float64(clip),

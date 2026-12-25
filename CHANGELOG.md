@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.10] - 2026-12-25
+
+### Added
+
+- **Partial interference (`run_partial_interference`)**:
+  - Added `blocks` keyword for block-stratified cluster-level M-estimation
+    variance (block-demeaned cluster influence curves with `t(K - B)` critical
+    values).
+  - Added `allocation = :targeted` with `target_scores` and `target_strength`
+    for within-cluster logistic-tilted trait-targeted allocation policies at
+    target coverage `(alpha0, alpha1)`.
+- **Bayesian cluster hurdle (`bayesian_arm_contrasts`)**:
+  - Exported `bayesian_arm_contrasts` to evaluate joint multi-arm (`> 2` level)
+    categorical or numeric arm contrasts (`arm - reference`) on shared
+    posterior draws, returning per-arm means, `overall`/`presence`/`intensity`
+    summaries, and full joint posterior covariance matrices.
+- **Cross-package uncertainty bridges**:
+  - Exported `joint_uncertainty_from_lmtp_contrast` and
+    `joint_uncertainty_from_partial_interference` to construct
+    `CausalDynamics.JointUncertainty` objects directly from
+    `run_discrete_lmtp_contrast` and `run_partial_interference` outputs.
+
 ## [0.9.9] - 2026-12-25
 
 ### Added

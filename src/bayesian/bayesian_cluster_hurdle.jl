@@ -445,3 +445,197 @@ function posterior_predictive(fit::BayesianClusterHurdleFit, data::AbstractDataF
     summary = _posterior_predictive_summary(draws, data, fit.outcome)
     return (; draws, summary)
 end
+
+function _arm_design_matrix(fit, target::AbstractDataFrame, arm_val)
+    df_arm = copy(target)
+    raw_col = target[!, fit.treatment]
+    T = Base.nonmissingtype(eltype(raw_col))
+    if T <: Real && arm_val isa Real
+        df_arm[!, fit.treatment] = fill(Float64(arm_val), nrow(target))
+    else
+        df_arm[!, fit.treatment] = fill(arm_val, nrow(target))
+    end
+    enc = _encode_bayesian_frame(df_arm)
+    return fit.basis === nothing ?
+        design_matrix(fit.schema, enc) :
+        Matrix{Float64}(fit.basis(enc))
+end
+
+"""
+    bayesian_arm_contrasts(fit::BayesianClusterHurdleFit, target::AbstractDataFrame;
+        reference, arms=nothing, n_draws=2000, rng=Random.default_rng(),
+        level=0.95, weighting=:individual, cluster=fit.cluster,
+        marginalize_random_effects=true, offset=nothing) -> NamedTuple
+
+Joint multi-arm marginal contrasts (`arm - reference`) evaluated on shared
+posterior draws from a single multi-arm [`BayesianClusterHurdleFit`](@ref).
+
+Accepts categorical (`String`, `Symbol`, `CategoricalValue`) or numeric
+treatment columns in `fit`. Returns `arms`, `reference`, `contrast_labels`,
+`arm_means`, `overall`, `presence`, `intensity` (each with `mean`, `sd`,
+`lower`, `upper`, `mcse`, `covariance`), `draws`, and `metadata`.
+"""
+function bayesian_arm_contrasts(
+    fit::BayesianClusterHurdleFit,
+    target::AbstractDataFrame;
+    reference,
+    arms = nothing,
+    n_draws::Integer = 2000,
+    rng::AbstractRNG = Random.default_rng(),
+    level::Real = 0.95,
+    weighting::Symbol = :individual,
+    cluster::Union{Nothing, Symbol} = fit.cluster,
+    marginalize_random_effects::Bool = true,
+    offset::Union{Nothing, Real, Symbol, AbstractVector{<:Real}} = nothing,
+)
+    n_draws >= 10 || throw(ArgumentError("n_draws must be >= 10; got $n_draws"))
+    0.0 < level < 1.0 || throw(ArgumentError("level must be in (0, 1); got $level"))
+    pf, inf = fit.presence_fit, fit.intensity_fit
+    n_target = nrow(target)
+    n_target >= 1 || throw(ArgumentError("target must be non-empty"))
+    hasproperty(target, fit.treatment) ||
+        throw(ArgumentError("target missing treatment column :$(fit.treatment)"))
+
+    obs_levels = unique(collect(skipmissing(target[!, fit.treatment])))
+    arm_list = arms === nothing ?
+        [a for a in obs_levels if string(a) != string(reference)] :
+        collect(arms)
+    !isempty(arm_list) || throw(ArgumentError("at least one non-reference arm is required"))
+    all_arms = vcat([reference], arm_list)
+    M = length(all_arms)
+    C = length(arm_list)
+    contrast_labels = [Symbol(string(a), "_vs_", string(reference)) for a in arm_list]
+
+    w = _target_row_weights(target, weighting, cluster)
+    off_res = _resolve_contrast_offset(fit.offset, target, offset)
+    X1_arms = [_arm_design_matrix(pf, target, a) for a in all_arms]
+    X2_arms = [_arm_design_matrix(inf, target, a) for a in all_arms]
+
+    S = Int(n_draws)
+    p1 = length(pf.posterior_mean)
+    Z1 = randn(rng, p1, S)
+    ldiv!(pf.block_state.beta_precision_chol.U, Z1)
+    beta1_draws = Z1 .+ pf.posterior_mean
+    σ2_b1_draws = [rand(rng, InverseGamma(pf.cluster_shape, pf.cluster_scale)) for _ in 1:S]
+
+    is_lognormal = fit.family === :lognormal
+    d2 = is_lognormal ?
+        _sample_lognormal_global_draws(inf, S, rng, false) :
+        _sample_count_global_draws(inf, S, rng, false)
+
+    mean_ov = Matrix{Float64}(undef, M, S)
+    mean_pr = Matrix{Float64}(undef, M, S)
+    mean_in = Matrix{Float64}(undef, M, S)
+    gh_x, gh_w = _standard_normal_gh(15)
+
+    @inbounds for j in 1:M
+        η1 = X1_arms[j] * beta1_draws
+        η2 = off_res.mode === :zero ?
+            X2_arms[j] * d2.beta_draws :
+            X2_arms[j] * d2.beta_draws .+ off_res.values
+        for s in 1:S
+            sb1 = marginalize_random_effects ? sqrt(max(0.0, σ2_b1_draws[s])) : 0.0
+            sb2 = marginalize_random_effects ? sqrt(max(0.0, d2.σ2_b_draws[s])) : 0.0
+            s_eps = is_lognormal ? sqrt(max(0.0, d2.σ2_eps_draws[s])) : 0.0
+            θs = (!is_lognormal && fit.family === :nb2) ? exp(d2.log_disp_draws[s]) : 1.0
+            acc_pr = 0.0
+            acc_in = 0.0
+            acc_ov = 0.0
+            for i in 1:n_target
+                wi = w[i]
+                p_i = if sb1 > 0.0
+                    acc = 0.0
+                    for q in eachindex(gh_x)
+                        acc += gh_w[q] * _cl_logistic(η1[i, s] + sb1 * gh_x[q])
+                    end
+                    acc
+                else
+                    _cl_logistic(η1[i, s])
+                end
+                μ_pos_i = if is_lognormal
+                    exp(clamp(η2[i, s] + 0.5 * (s_eps^2 + sb2^2), -20.0, 20.0))
+                elseif fit.family === :poisson
+                    if sb2 > 0.0
+                        acc = 0.0
+                        for q in eachindex(gh_x)
+                            μq = exp(clamp(η2[i, s] + sb2 * gh_x[q], -20.0, 20.0))
+                            acc += gh_w[q] * (μq / max(1.0 - exp(-μq), 1e-12))
+                        end
+                        acc
+                    else
+                        μq = exp(clamp(η2[i, s], -20.0, 20.0))
+                        μq / max(1.0 - exp(-μq), 1e-12)
+                    end
+                else
+                    if sb2 > 0.0
+                        acc = 0.0
+                        for q in eachindex(gh_x)
+                            μq = exp(clamp(η2[i, s] + sb2 * gh_x[q], -20.0, 20.0))
+                            p0 = (θs / (θs + μq))^θs
+                            acc += gh_w[q] * (μq / max(1.0 - p0, 1e-12))
+                        end
+                        acc
+                    else
+                        μq = exp(clamp(η2[i, s], -20.0, 20.0))
+                        p0 = (θs / (θs + μq))^θs
+                        μq / max(1.0 - p0, 1e-12)
+                    end
+                end
+                acc_pr += wi * p_i
+                acc_in += wi * μ_pos_i
+                acc_ov += wi * (p_i * μ_pos_i)
+            end
+            mean_pr[j, s] = acc_pr
+            mean_in[j, s] = acc_in
+            mean_ov[j, s] = acc_ov
+        end
+    end
+
+    c_ov = mean_ov[2:end, :] .- mean_ov[1:1, :]
+    c_pr = mean_pr[2:end, :] .- mean_pr[1:1, :]
+    c_in = mean_in[2:end, :] .- mean_in[1:1, :]
+
+    _part_sum(mat) = begin
+        sm = _summarise_mc_draws(mat, Float64(level))
+        cov_m = C == 1 ? reshape([var(vec(mat))], 1, 1) : cov(mat; dims = 2)
+        (; mean = sm.mean, sd = sm.sd, lower = sm.lower, upper = sm.upper,
+           mcse = sm.mcse, covariance = Matrix{Float64}(cov_m))
+    end
+
+    arm_ov_sm = _summarise_mc_draws(mean_ov, Float64(level))
+    arm_pr_sm = _summarise_mc_draws(mean_pr, Float64(level))
+    arm_in_sm = _summarise_mc_draws(mean_in, Float64(level))
+    arm_means = (;
+        arms = all_arms,
+        overall = arm_ov_sm,
+        presence = arm_pr_sm,
+        intensity = arm_in_sm,
+    )
+
+    overall = _part_sum(c_ov)
+    presence = _part_sum(c_pr)
+    intensity = _part_sum(c_in)
+    metadata = (;
+        fit.metadata...,
+        functional = :multi_arm_contrasts,
+        reference = reference,
+        arms = arm_list,
+        weighting = weighting,
+        n_target = n_target,
+        n_draws = S,
+        level = Float64(level),
+        marginalize_random_effects = marginalize_random_effects,
+        contrast_offset_mode = off_res.mode,
+    )
+    return (;
+        arms = arm_list,
+        reference = reference,
+        contrast_labels = contrast_labels,
+        arm_means = arm_means,
+        overall = overall,
+        presence = presence,
+        intensity = intensity,
+        draws = (; overall = c_ov, presence = c_pr, intensity = c_in),
+        metadata = metadata,
+    )
+end

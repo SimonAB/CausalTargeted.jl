@@ -207,8 +207,8 @@ export BayesianLogisticFit, fit_bayesian_logistic
 export BayesianClusterLogisticFit, fit_bayesian_cluster_logistic
 export BayesianClusterCountFit, fit_bayesian_cluster_count
 export BayesianClusterHurdleFit, fit_bayesian_cluster_hurdle
-export bayesian_policy_contrast, predictive_missing_outcomes, posterior_predictive
-export joint_uncertainty_from_hurdle
+export bayesian_policy_contrast, bayesian_arm_contrasts, predictive_missing_outcomes, posterior_predictive
+export joint_uncertainty_from_hurdle, joint_uncertainty_from_lmtp_contrast, joint_uncertainty_from_partial_interference
 
 # MSM, DiD & spatial confounding
 export RepeatedOutcomeMSM, run_repeated_outcome_msm, msm_contrast, msm_stratum_contrast

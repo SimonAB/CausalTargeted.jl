@@ -122,6 +122,7 @@ ClusterHurdlePrior
 BayesianClusterHurdleFit
 fit_bayesian_cluster_hurdle
 bayesian_policy_contrast
+bayesian_arm_contrasts
 posterior_predictive
 ```
 
@@ -135,4 +136,6 @@ intensity parts into a single `CausalDynamics.JointUncertainty` object.
 
 ```@docs
 joint_uncertainty_from_hurdle
+joint_uncertainty_from_lmtp_contrast
+joint_uncertainty_from_partial_interference
 ```
