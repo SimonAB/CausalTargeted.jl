@@ -47,15 +47,43 @@ function _ppi_projection(ic::Matrix{Float64}, D::Matrix{Float64})
     return W, r, tol
 end
 
+function _ppi_cluster_covariance(ic::Matrix{Float64}, cluster_ids::AbstractVector, d::Int, correction::Symbol)
+    n, p_out = size(ic)
+    length(cluster_ids) == n || throw(ArgumentError("cluster length must match subject rows"))
+    groups = Dict{Any, Vector{Int}}()
+    for i in 1:n
+        push!(get!(groups, cluster_ids[i], Int[]), i)
+    end
+    n_clusters = length(groups)
+    n_clusters >= 2 || throw(ArgumentError("cluster inference requires at least two clusters"))
+    correction === :df && n_clusters <= d && throw(ArgumentError("df correction requires n_clusters > d"))
+    scale = correction === :df ? n_clusters / (n_clusters - d) : 1.0
+    S_c = zeros(Float64, n_clusters, p_out)
+    for (g, idxs) in enumerate(values(groups))
+        @inbounds for j in 1:p_out
+            s = 0.0
+            for i in idxs
+                s += ic[i, j]
+            end
+            S_c[g, j] = s
+        end
+    end
+    covariance = (S_c' * S_c) .* (scale / n^2)
+    return covariance, n_clusters
+end
+
 # Equations S14–S16 use uncentred influence cross-products. Differentiating
 # the estimated W would introduce a higher-order term since E[Δ] = 0.
 function _ppi_finish(spec, method::Symbol, base, refs, diagnostics;
-                     level, correction, wov = base.estimate)
+                     level, correction, wov = base.estimate,
+                     cluster_ids::Union{Nothing, AbstractVector} = nothing,
+                     cluster_label = nothing)
     n, d = size(base.ic)
     n > 1 || throw(ArgumentError("inference requires at least two subjects"))
     0 < level < 1 || throw(ArgumentError("level must be between zero and one"))
     correction in (:none, :md, :df) || throw(ArgumentError("unknown correction"))
-    correction === :df && n <= d && throw(ArgumentError("df correction requires n > d"))
+    correction === :df && cluster_ids === nothing && n <= d &&
+        throw(ArgumentError("df correction requires n > d"))
     k = d * length(refs)
     D = Matrix{Float64}(undef, n, k)
     Δ = Vector{Float64}(undef, k)
@@ -105,14 +133,85 @@ function _ppi_finish(spec, method::Symbol, base, refs, diagnostics;
         W = (W[1:1, :] .- ψ .* W[2:2, :]) ./ θ_den
     end
     # MD is applied inside each Gaussian root before the projection (§S5.1).
-    scale = correction === :df ? n / (n - d) : 1.0
-    covariance = (ic' * ic) .* (scale / n^2)
+    if cluster_ids === nothing
+        scale = correction === :df ? n / (n - d) : 1.0
+        covariance = (ic' * ic) .* (scale / n^2)
+        n_clusters = n
+        covariance_kind = :unit
+    else
+        covariance, n_clusters = _ppi_cluster_covariance(ic, cluster_ids, d, correction)
+        covariance_kind = :cluster
+    end
     all(isfinite, covariance) && all(isfinite, θ) ||
         throw(ArgumentError("non-finite estimate or covariance"))
     se = sqrt.(diag(covariance))
-    radius = cquantile(Normal(), (1 - level) / 2) .* se
-    info = merge(diagnostics, (; rank = r, rank_tolerance = tol, null_columns, correction, level,
+    crit = cquantile(Normal(), (1 - level) / 2)
+    radius = crit .* se
+    ci_lower = θ .- radius
+    ci_upper = θ .+ radius
+    acq_diag = NamedTuple()
+    if target isa ConditionalAcquisition
+        est = θ[1]
+        s = se[1]
+        if (est == 0.0 && s == 0.0) || (iszero(wov[1]) && abs(est) <= 1e-15 && s <= 1e-15)
+            se = [NaN]
+            ci_lower = [NaN]
+            ci_upper = [NaN]
+            acq_diag = (;
+                empty_numerator = true,
+                inference_status = :empty_numerator,
+                boundary_warning = nothing,
+                interval_scale = :withheld,
+            )
+        else
+            est_outside = !(0.0 <= est <= 1.0)
+            est_boundary = !(0.0 < est < 1.0)
+            ci_crosses = (ci_lower[1] < 0.0) || (ci_upper[1] > 1.0)
+            if est_outside || est_boundary || ci_crosses
+                if 0.0 < est < 1.0
+                    msg = "ConditionalAcquisition linear Wald CI crosses [0, 1]; using logit-scale CI."
+                    if s > 0.0
+                        η = log(est) - log1p(-est)
+                        se_η = s / (est * (1.0 - est))
+                        ci_lower = [_expit_stable(η - crit * se_η)]
+                        ci_upper = [_expit_stable(η + crit * se_η)]
+                    else
+                        ci_lower = [est]
+                        ci_upper = [est]
+                    end
+                    acq_diag = (;
+                        empty_numerator = false,
+                        inference_status = :available,
+                        boundary_warning = msg,
+                        interval_scale = :logit,
+                    )
+                else
+                    msg = "ConditionalAcquisition estimate ($est) is at or outside (0, 1); falling back to clamped [0, 1] Wald CI."
+                    @warn msg
+                    ci_lower = [clamp(ci_lower[1], 0.0, 1.0)]
+                    ci_upper = [clamp(ci_upper[1], 0.0, 1.0)]
+                    acq_diag = (;
+                        empty_numerator = false,
+                        inference_status = :available,
+                        boundary_warning = msg,
+                        interval_scale = :linear_clipped,
+                    )
+                end
+            else
+                acq_diag = (;
+                    empty_numerator = false,
+                    inference_status = :available,
+                    boundary_warning = nothing,
+                    interval_scale = :linear,
+                )
+            end
+        end
+    end
+    cluster_diag = cluster_ids === nothing ? (; covariance_kind, n_clusters) :
+        (; covariance_kind, n_clusters, cluster = cluster_label)
+    info = merge(diagnostics, cluster_diag, acq_diag, (; rank = r, rank_tolerance = tol,
+                                null_columns, correction, level,
                                 masks = [pair.mask for pair in refs]))
-    return LongitudinalPPIResult(spec, method, θ, ic, covariance, se, θ - radius,
-                                 θ + radius, copy(wov), Δ, W, info)
+    return LongitudinalPPIResult(spec, method, θ, ic, covariance, se, ci_lower,
+                                 ci_upper, copy(wov), Δ, W, info)
 end

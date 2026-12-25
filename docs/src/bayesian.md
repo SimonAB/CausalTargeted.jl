@@ -81,5 +81,12 @@ VI with `correction = :psis` closely tracks exact MCMC for clustered Gaussian
 (``K = 30``, SD relative error `3.1%`, ``\hat{k} = 0.47``, scaling to
 ``K = 300`` in `< 1 s`) and clustered count models (Poisson ``K = 35``, SD
 relative error `0.68%`, ``\hat{k} = 0.31``; Hurdle-NB2 warms in `~20 s` at
-``K = 300, N = 4,527``). See [Bayesian logistic estimation](bayesian_logistic.md)
-for clustered logistic PSIS scaling limits at large ``K``.
+``K = 300, N = 4,527``). `correction = :psis` uses a built-in pure-Julia
+Zhang–Stephens / Vehtari et al. (2024) GPD PSIS smoother when `PSIS.jl` is not
+loaded. Hierarchical cluster models automatically encode categorical predictors
+(`String`, `Symbol`, and `CategoricalValue`), `bayesian_policy_contrast` supports
+`offset = :empirical` for target cohorts, and [`posterior_predictive`](@ref)
+draws posterior-predictive replicates with observed-vs-predicted summaries for
+`BayesianClusterHurdleFit` and `BayesianClusterGCompFit`. See
+[Bayesian logistic estimation](bayesian_logistic.md) for clustered logistic PSIS
+scaling limits at large ``K``.

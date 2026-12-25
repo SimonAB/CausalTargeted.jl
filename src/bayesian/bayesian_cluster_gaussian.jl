@@ -598,3 +598,48 @@ function bayesian_policy_contrast(fit::BayesianClusterGCompFit, target::Abstract
         weighting, n_target = inp.n_target, policy_constants = inp.policy_constants,
         vi_uncertainty = :structured_variational, extra_fields = extra)
 end
+
+"""
+    posterior_predictive(fit::BayesianClusterGCompFit, data::AbstractDataFrame;
+        n_draws=200, rng=Random.default_rng()) -> (; draws::Matrix{Float64}, summary::NamedTuple)
+
+Draw posterior-predictive replicates `Y_rep` (`nrow(data) × n_draws`) from the
+fitted hierarchical Gaussian model, sampling `(β, σ_ε², σ_b²)` from the
+structured variational posterior and cluster random intercepts `b_k`
+conditionally on `fit` for observed clusters (or from `Normal(0, σ_b²)` for
+unseen clusters).
+
+`summary` reports observed vs posterior-predictive mean, zero-rate, quantiles
+(`q05`, `q25`, `q50`, `q75`, `q95`, `q99`), and posterior predictive p-values.
+"""
+function posterior_predictive(fit::BayesianClusterGCompFit, data::AbstractDataFrame;
+        n_draws::Int = 200, rng::AbstractRNG = Random.default_rng())
+    n_draws >= 1 || throw(ArgumentError("n_draws must be positive"))
+    frame = _bayesian_predictor_frame(data, fit.treatment, fit.covariates)
+    n = nrow(frame)
+    n > 0 || throw(ArgumentError("data must contain at least one row"))
+    p = length(fit.posterior_mean)
+    X = _bayesian_design(fit.schema, fit.basis, frame, fit.treatment, fit.covariates,
+        frame[!, fit.treatment], p; categorical_levels = fit.design_metadata.categorical_levels)
+
+    S = Int(n_draws)
+    Zβ = randn(rng, p, S)
+    ldiv!(fit.block_state.beta_precision_chol.U, Zβ)
+    beta_draws = Zβ .+ fit.posterior_mean
+    σ2_eps_draws = [rand(rng, InverseGamma(fit.residual_shape, fit.residual_scale)) for _ in 1:S]
+    σ2_b_draws = [rand(rng, InverseGamma(fit.cluster_shape, fit.cluster_scale)) for _ in 1:S]
+    b_mat = _sample_cluster_effects_for_data(
+        fit.block_state, fit.stats_raw.cluster_levels, data, fit.cluster,
+        beta_draws, σ2_b_draws, rng)
+
+    η = X * beta_draws .+ b_mat
+    draws = Matrix{Float64}(undef, n, S)
+    @inbounds for s in 1:S
+        σ_ε = sqrt(max(0.0, σ2_eps_draws[s]))
+        for i in 1:n
+            draws[i, s] = η[i, s] + σ_ε * randn(rng)
+        end
+    end
+    summary = _posterior_predictive_summary(draws, data, fit.outcome)
+    return (; draws, summary)
+end

@@ -76,6 +76,43 @@ function _fit_partial_interference_propensity(
     return X, e_raw, e_hat
 end
 
+function _fit_partial_interference_obs_weights(
+    df::AbstractDataFrame,
+    X::Matrix{Float64},
+    a::Vector{Float64},
+    r_obs::BitVector,
+    clip::Float64,
+)
+    n = length(a)
+    all(r_obs) && return ones(Float64, n)
+    any(r_obs) || throw(ArgumentError("outcome column has no observed values"))
+    r_num = Float64.(r_obs)
+    X_obs = hcat(X, a)
+    p_raw = try
+        m = GLM.glm(X_obs, r_num, Binomial(), LogitLink(); dropcollinear = true)
+        Float64.(GLM.predict(m))
+    catch
+        coef = _fit_weighted_binomial_glm(X_obs, r_num, ones(Float64, n))
+        _predict_canonical_glm(X_obs, coef, :binomial)
+    end
+    p_hat = clamp.(p_raw, clip, 1.0)
+    w = Vector{Float64}(undef, n)
+    @inbounds for i in 1:n
+        w[i] = r_obs[i] ? (1.0 / p_hat[i]) : 0.0
+    end
+    return w
+end
+
+function _cluster_weight_stats(log_w::AbstractVector{Float64})
+    m = maximum(log_w)
+    w = exp.(log_w .- m)
+    s1 = sum(w)
+    s2 = sum(abs2, w)
+    ess = s2 > 0.0 ? (s1 * s1) / s2 : 0.0
+    max_share = s1 > 0.0 ? maximum(w) / s1 : 1.0
+    return ess, max_share
+end
+
 function _hajek_cluster_mean_ic(
     log_weights::AbstractVector{Float64},
     outcome_contributions::AbstractVector{Float64},
@@ -161,6 +198,7 @@ end
         allocation_probs::Tuple{Real, Real} = (0.3, 0.7),
         level::Float64 = 0.95,
         clip::Float64 = 1e-3,
+        handle_missing::Symbol = :drop,
     ) -> NamedTuple
 
 Estimate direct, spillover (indirect), total, and overall causal effects under
@@ -179,11 +217,19 @@ numerical stability, and potential outcome means ``\\hat{\\mu}(a, \\alpha)`` and
 cluster-level M-estimation sandwich variance (accounting for propensity parameter
 estimation) and ``t_{K-1}`` critical values.
 
+`handle_missing` controls outcome missingness: `:drop` (default) drops rows with
+missing outcome, treatment, cluster, or covariate values; `:ipcw` drops missing
+treatment, cluster, or covariate rows and applies inverse-probability-of-observation
+weighting ``1 / \\widehat{\\Pr}(R_{ki} = 1 \\mid A_{ki}, X_{ki})`` before cluster
+aggregation.
+
 Returns a `NamedTuple` containing effect summaries (`direct_alpha1`,
 `direct_alpha0`, `indirect`, `spillover`, `total`, `overall` — each with
 `estimate`, `se`, `ci_lower`, `ci_upper`, `cluster_ic`), marginal `means`,
 `cluster_ic`, `K`, `n_obs`, `cluster_ids`, `allocation_probs`, `level`, `clip`,
-and `method = :partial_interference_ipw`.
+`handle_missing`, `propensity`, `propensity_diagnostics`
+(`min_propensity`, `max_propensity`, `cluster_ess`, `max_weight_share`,
+`positivity_ok`), and `method = :partial_interference_ipw`.
 """
 function run_partial_interference(
     data::AbstractDataFrame,
@@ -194,6 +240,7 @@ function run_partial_interference(
     allocation_probs::Tuple{Real, Real} = (0.3, 0.7),
     level::Float64 = 0.95,
     clip::Float64 = 1e-3,
+    handle_missing::Symbol = :drop,
 )
     covs = collect(Symbol, covariates)
     alpha0 = Float64(allocation_probs[1])
@@ -207,20 +254,49 @@ function run_partial_interference(
     0.0 < clip < 0.5 || throw(ArgumentError(
         "clip must lie strictly in (0, 0.5); got $clip",
     ))
+    handle_missing in (:drop, :ipcw) || throw(ArgumentError(
+        "handle_missing must be :drop or :ipcw; got :$handle_missing",
+    ))
 
     hasproperty(data, outcome) || throw(ArgumentError("outcome column :$outcome not found in data"))
     hasproperty(data, treatment) || throw(ArgumentError("treatment column :$treatment not found in data"))
     hasproperty(data, cluster) || throw(ArgumentError("cluster column :$cluster not found in data"))
+    for c in covs
+        hasproperty(data, c) || throw(ArgumentError("covariate column :$c not found in data"))
+    end
     treatment === outcome && throw(ArgumentError("treatment and outcome must be distinct columns"))
     cluster === outcome && throw(ArgumentError("cluster and outcome must be distinct columns"))
     cluster === treatment && throw(ArgumentError("cluster and treatment must be distinct columns"))
 
-    y = _extract_finite_outcome(data[!, outcome], outcome)
-    a = _extract_binary_treatment(data[!, treatment], treatment)
-    cl_raw = data[!, cluster]
-    any(ismissing, cl_raw) && throw(ArgumentError(
-        "cluster column :$cluster contains missing values",
-    ))
+    req_base = unique(vcat([treatment, cluster], covs))
+    req_all = unique(vcat([outcome], req_base))
+    df_work = handle_missing === :drop ? dropmissing(data, req_all) : dropmissing(data, req_base)
+    n_work = nrow(df_work)
+    n_work > 0 || throw(ArgumentError("no complete rows remain after handle_missing=:$handle_missing"))
+
+    r_obs = BitVector(.!ismissing.(df_work[!, outcome]))
+    any(r_obs) || throw(ArgumentError("outcome column :$outcome has no observed values"))
+    y_col = df_work[!, outcome]
+    y = Vector{Float64}(undef, n_work)
+    @inbounds for i in 1:n_work
+        if r_obs[i]
+            v = y_col[i]
+            if v isa Bool
+                y[i] = v ? 1.0 : 0.0
+            elseif v isa Real && isfinite(v)
+                y[i] = Float64(v)
+            else
+                throw(ArgumentError(
+                    "outcome column :$outcome must contain finite real values; got $(repr(v)) at row $i",
+                ))
+            end
+        else
+            y[i] = 0.0
+        end
+    end
+
+    a = _extract_binary_treatment(df_work[!, treatment], treatment)
+    cl_raw = df_work[!, cluster]
 
     # Group row indices by cluster in deterministic encounter order.
     cluster_ids = eltype(cl_raw)[]
@@ -242,7 +318,10 @@ function run_partial_interference(
         "partial interference requires at least 2 independent clusters; got $K",
     ))
 
-    X, e_raw, e_hat = _fit_partial_interference_propensity(data, a, covs, Float64(clip))
+    X, e_raw, e_hat = _fit_partial_interference_propensity(df_work, a, covs, Float64(clip))
+    obs_w = handle_missing === :ipcw ?
+        _fit_partial_interference_obs_weights(df_work, X, a, r_obs, Float64(clip)) :
+        ones(Float64, n_work)
     p = size(X, 2)
 
     # Cluster propensity score vectors S_k (for score equation) and S_tilde_k
@@ -254,6 +333,7 @@ function run_partial_interference(
     log_weights = Matrix{Float64}(undef, K, 2)
     untreated_fraction = Vector{Float64}(undef, K)
     treated_fraction = Vector{Float64}(undef, K)
+    marginal_fraction = Vector{Float64}(undef, K)
     untreated_outcome = Vector{Float64}(undef, K)
     treated_outcome = Vector{Float64}(undef, K)
 
@@ -272,20 +352,23 @@ function run_partial_interference(
         ell_a1 = 0.0
         sum_y_a0 = 0.0
         sum_y_a1 = 0.0
-        n1 = 0
+        sum_w_a0 = 0.0
+        sum_w_a1 = 0.0
         for i in rows
             ai = a[i]
             ei = e_hat[i]
             eraw_i = e_raw[i]
+            wi = obs_w[i]
             if ai == 1.0
                 ell_a0 += log_a0 - log(ei)
                 ell_a1 += log_a1 - log(ei)
-                n1 += 1
-                sum_y_a1 += y[i]
+                sum_w_a1 += wi
+                sum_y_a1 += wi * y[i]
             else
                 ell_a0 += log_1ma0 - log1p(-ei)
                 ell_a1 += log_1ma1 - log1p(-ei)
-                sum_y_a0 += y[i]
+                sum_w_a0 += wi
+                sum_y_a0 += wi * y[i]
             end
 
             resid_raw = ai - eraw_i
@@ -300,8 +383,9 @@ function run_partial_interference(
         end
         log_weights[k, 1] = ell_a0
         log_weights[k, 2] = ell_a1
-        untreated_fraction[k] = (nk - n1) * inv_nk
-        treated_fraction[k] = n1 * inv_nk
+        untreated_fraction[k] = sum_w_a0 * inv_nk
+        treated_fraction[k] = sum_w_a1 * inv_nk
+        marginal_fraction[k] = (sum_w_a0 + sum_w_a1) * inv_nk
         untreated_outcome[k] = sum_y_a0 * inv_nk
         treated_outcome[k] = sum_y_a1 * inv_nk
     end
@@ -318,14 +402,32 @@ function run_partial_interference(
     log_w0 = view(log_weights, :, 1)
     log_w1 = view(log_weights, :, 2)
     marginal_outcome = untreated_outcome .+ treated_outcome
-    all_clusters = ones(K)
     # For a given arm the Bernoulli probability of own treatment also cancels.
     mu_0_a0, phi_0_a0 = _hajek_cluster_mean_ic(log_w0, untreated_outcome, untreated_fraction, S, S_tilde, I_theta_inv, "μ(0, α0)")
     mu_1_a0, phi_1_a0 = _hajek_cluster_mean_ic(log_w0, treated_outcome, treated_fraction, S, S_tilde, I_theta_inv, "μ(1, α0)")
     mu_0_a1, phi_0_a1 = _hajek_cluster_mean_ic(log_w1, untreated_outcome, untreated_fraction, S, S_tilde, I_theta_inv, "μ(0, α1)")
     mu_1_a1, phi_1_a1 = _hajek_cluster_mean_ic(log_w1, treated_outcome, treated_fraction, S, S_tilde, I_theta_inv, "μ(1, α1)")
-    mu_a0, phi_a0 = _hajek_cluster_mean_ic(log_w0, marginal_outcome, all_clusters, S, S_tilde, I_theta_inv, "μ(α0)")
-    mu_a1, phi_a1 = _hajek_cluster_mean_ic(log_w1, marginal_outcome, all_clusters, S, S_tilde, I_theta_inv, "μ(α1)")
+    mu_a0, phi_a0 = _hajek_cluster_mean_ic(log_w0, marginal_outcome, marginal_fraction, S, S_tilde, I_theta_inv, "μ(α0)")
+    mu_a1, phi_a1 = _hajek_cluster_mean_ic(log_w1, marginal_outcome, marginal_fraction, S, S_tilde, I_theta_inv, "μ(α1)")
+
+    ess0, share0 = _cluster_weight_stats(log_w0)
+    ess1, share1 = _cluster_weight_stats(log_w1)
+    min_propensity = minimum(e_hat)
+    max_propensity = maximum(e_hat)
+    cluster_ess = min(ess0, ess1)
+    max_weight_share = max(share0, share1)
+    prop_floor = max(Float64(clip), 1e-4)
+    positivity_ok = min_propensity > prop_floor &&
+        max_propensity < 1.0 - prop_floor &&
+        cluster_ess >= 2.0 &&
+        max_weight_share <= 0.5 + 1e-12
+    propensity_diagnostics = (;
+        min_propensity,
+        max_propensity,
+        cluster_ess,
+        max_weight_share,
+        positivity_ok,
+    )
 
     de1_res = _interference_summary(mu_1_a1 - mu_0_a1, phi_1_a1 .- phi_0_a1, K, Float64(level))
     de0_res = _interference_summary(mu_1_a0 - mu_0_a0, phi_1_a0 .- phi_0_a0, K, Float64(level))
@@ -363,12 +465,15 @@ function run_partial_interference(
             overall = oe_res.cluster_ic,
         ),
         K = K,
-        n_obs = length(y),
+        n_obs = count(r_obs),
+        n_rows = n_work,
         cluster_ids = cluster_ids,
         allocation_probs = (alpha0, alpha1),
         level = Float64(level),
         clip = Float64(clip),
+        handle_missing = handle_missing,
         method = :partial_interference_ipw,
         propensity = e_hat,
+        propensity_diagnostics = propensity_diagnostics,
     )
 end

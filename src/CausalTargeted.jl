@@ -21,6 +21,7 @@ Cinelli & Hazlett (2020) sensitivity. For mediation, see CausalMediation
 module CausalTargeted
 
 using Base.Threads
+using CategoricalArrays: CategoricalValue, categorical, isordered
 using CausalDynamics
 using DataFrames
 using Dates
@@ -126,6 +127,7 @@ include("diagnostics/mtp_plotting.jl")
 include("diagnostics/hurdle_ci_tests.jl")
 include("gcomp/mixedmodels.jl")
 include("gcomp/mmrm.jl")
+include("core/joint_uncertainty_bridges.jl")
 
 # ---------------------------------------------------------------------------
 # Centralised public exports (grouped by subsystem)
@@ -205,7 +207,8 @@ export BayesianLogisticFit, fit_bayesian_logistic
 export BayesianClusterLogisticFit, fit_bayesian_cluster_logistic
 export BayesianClusterCountFit, fit_bayesian_cluster_count
 export BayesianClusterHurdleFit, fit_bayesian_cluster_hurdle
-export bayesian_policy_contrast, predictive_missing_outcomes
+export bayesian_policy_contrast, predictive_missing_outcomes, posterior_predictive
+export joint_uncertainty_from_hurdle
 
 # MSM, DiD & spatial confounding
 export RepeatedOutcomeMSM, run_repeated_outcome_msm, msm_contrast, msm_stratum_contrast
@@ -245,7 +248,7 @@ export impute_covariates_mean!, ipcw_weights, handle_missing_data, weighted_infl
 export attach_missingness_metadata!, missingness_metadata, with_missingness
 export MISSINGNESS_META_KEY, mar_set
 export ImputationDraws, impute_posterior, pool_lmtp_grids
-export tipping_point_bias, partial_r2_calibration, sensitivity_report, sensitivity_markdown
+export tipping_point_bias, partial_r2_calibration, sensitivity_report, sensitivity_markdown, bias_to_null
 export marginal_sensitivity_bounds, rosenbaum_gamma_bounds, manski_bounds
 export has_makie, mtp_curve!, plot_mtp_curve
 

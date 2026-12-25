@@ -495,11 +495,25 @@ function _run_survival_lmtp_core(
     handle_missing::Symbol,
     trunc::Float64,
     weight_truncation::Bool,
+    cluster::Union{Nothing, Symbol, AbstractVector} = nothing,
+    fold_groups::Union{Nothing, AbstractVector} = nothing,
 )
     validate_contrast_learners(learners; context = "run_survival_lmtp")
     T = length(treatments)
     h = horizon
     trunc >= 1 || throw(ArgumentError("survival LMTP weight truncation must be ≥ 1"))
+    fold_groups === nothing || length(fold_groups) == nrow(data) || throw(ArgumentError(
+        "fold_groups must align with the original input rows",
+    ))
+    if cluster isa Symbol
+        hasproperty(data, cluster) || throw(ArgumentError(
+            "cluster column :$cluster not found in data",
+        ))
+    elseif cluster isa AbstractVector
+        length(cluster) == nrow(data) || throw(ArgumentError(
+            "cluster length ($(length(cluster))) must match nrow(data) ($(nrow(data)))",
+        ))
+    end
 
     missing_covars = unique(vcat(
         baseline,
@@ -508,13 +522,33 @@ function _run_survival_lmtp_core(
         h > 1 ? outcome_cols[1:(h - 1)] : Symbol[],
         is_competing_risk ? competing_cols[1:h] : Symbol[],
     ))
+    needs_row_idx = cluster !== nothing || fold_groups !== nothing
+    row_index_col = Symbol("_ct_input_row")
+    if needs_row_idx
+        while row_index_col in propertynames(data)
+            row_index_col = Symbol(string(row_index_col), "_")
+        end
+        input_df = copy(data)
+        input_df[!, row_index_col] = collect(1:nrow(data))
+    else
+        input_df = data
+    end
     miss = handle_missing_data(
-        data, outcome_cols[h], missing_covars, handle_missing;
+        input_df, outcome_cols[h], missing_covars, handle_missing;
         rng = rng, rung = :L2, time_indexed = true,
     )
     data_clean, ipcw_w, extra_cols = miss
+    input_rows = needs_row_idx ? collect(Int, data_clean[!, row_index_col]) : nothing
+    needs_row_idx && select!(data_clean, Not(row_index_col))
+    analysis_fold_groups = fold_groups === nothing ? nothing : collect(fold_groups[input_rows])
     baseline_eff = unique(vcat(baseline, extra_cols))
     n = nrow(data_clean)
+    cluster_ids = resolve_cluster_ids(
+        data_clean, cluster, n; input_n = nrow(data), input_rows = input_rows,
+    )
+    if cluster_ids !== nothing && any(ismissing, cluster_ids)
+        throw(ArgumentError("cluster contains missing values"))
+    end
     for t in 1:h
         hasproperty(data_clean, treatments[t]) || throw(ArgumentError("missing $(treatments[t])"))
         hasproperty(data_clean, outcome_cols[t]) || throw(ArgumentError("missing $(outcome_cols[t])"))
@@ -524,6 +558,32 @@ function _run_survival_lmtp_core(
         if !isempty(resolved_censor)
             hasproperty(data_clean, resolved_censor[t]) || throw(ArgumentError("missing $(resolved_censor[t])"))
         end
+    end
+
+    is_discrete = !isempty(pols)
+    req_folds = max(2, folds)
+    insufficient_clusters = (cluster_ids !== nothing && length(unique(cluster_ids)) < 2) ||
+        (analysis_fold_groups !== nothing && length(unique(analysis_fold_groups)) < 2)
+    if n < 2 || n < req_folds || insufficient_clusters
+        cluster_meta = _sequential_cluster_meta(cluster_ids)
+        return with_missingness(merge((
+            estimate = NaN,
+            se = NaN,
+            ci_lower = NaN,
+            ci_upper = NaN,
+            ic = fill(NaN, n),
+            inference_status = :insufficient_sample,
+            out_of_range_estimate = false,
+            interval_scale = :unavailable,
+            n = n,
+            times = h,
+            horizon = h,
+            delta = is_discrete ? NaN : delta,
+            estimand = is_competing_risk ? :competing_risk_survival : :survival,
+            density_ratio = is_discrete ? :classification : :gaussian,
+            positivity = nothing,
+            n_changed = 0,
+        ), cluster_meta), miss.meta)
     end
 
     if any(ipcw_w .> 0)
@@ -537,7 +597,6 @@ function _run_survival_lmtp_core(
         _build_competing_risk_profile(data_clean, outcome_cols, competing_cols, uncensored_by, h) :
         _build_survival_risk_profile(data_clean, outcome_cols, uncensored_by, h)
 
-    is_discrete = !isempty(pols)
     trts_h = treatments[1:h]
 
     analysis = data_clean
@@ -609,7 +668,10 @@ function _run_survival_lmtp_core(
         [fit_covariate_schema(schema_df, history) for history in censor_histories]
     end
 
-    fold_sets = crossfit_indices(n, folds, rng)
+    fold_sets = _discrete_lmtp_fold_sets(
+        n, folds, rng;
+        cluster_ids = cluster_ids, fold_groups = analysis_fold_groups,
+    )
     Q_policy = [zeros(n) for _ in 1:h]
     Q_observed = [zeros(n) for _ in 1:h]
     r_trt = [ones(n) for _ in 1:h]
@@ -826,11 +888,23 @@ function _run_survival_lmtp_core(
         s = weighted_influence_summary(score, ipcw_w)
         est = s.estimate
         ic_raw = s.ic
-        se_val = s.se
+        se_iid = s.se
     else
         est = mean(score)
         ic_raw = score .- est
-        se_val = n > 1 ? std(ic_raw; corrected = true) / sqrt(n) : 0.0
+        se_iid = n > 1 ? std(ic_raw; corrected = true) / sqrt(n) : NaN
+    end
+
+    if cluster_ids !== nothing
+        n_clusters = length(unique(cluster_ids))
+        se_val = sqrt(max(
+            cluster_robust_variance(ic_raw; cluster = cluster_ids) * n_clusters / (n_clusters - 1),
+            0.0,
+        ))
+        ci_crit = quantile(Distributions.TDist(n_clusters - 1), 0.975)
+    else
+        se_val = se_iid
+        ci_crit = quantile(Normal(0, 1), 0.975)
     end
 
     inference_status = _survival_inference_status(
@@ -843,10 +917,22 @@ function _run_survival_lmtp_core(
             ci_lower, ci_upper = (NaN, NaN)
             interval_scale = :unavailable
         elseif !out_of_range_estimate && se_val > 0.0
-            ci_lower, ci_upper = _logit_wald_ci(est, se_val)
+            if cluster_ids === nothing
+                ci_lower, ci_upper = _logit_wald_ci(est, se_val)
+            else
+                η = log(est) - log1p(-est)
+                se_η = se_val / (est * (1.0 - est))
+                ci_lower = _expit_stable(η - ci_crit * se_η)
+                ci_upper = _expit_stable(η + ci_crit * se_η)
+            end
             interval_scale = :logit
         else
-            ci_lower, ci_upper = _logit_wald_ci(est, se_val)
+            if cluster_ids === nothing
+                ci_lower, ci_upper = _logit_wald_ci(est, se_val)
+            else
+                ci_lower = clamp(est - ci_crit * se_val, 0.0, 1.0)
+                ci_upper = clamp(est + ci_crit * se_val, 0.0, 1.0)
+            end
             interval_scale = :linear_clipped
             if out_of_range_estimate
                 @warn "Survival LMTP one-step risk estimate ($est) is outside (0, 1); transformed logit intervals are unavailable and linear Wald bounds clipped to [0, 1] were used."
@@ -862,7 +948,8 @@ function _run_survival_lmtp_core(
         interval_scale = :unavailable
     end
 
-    return with_missingness((
+    cluster_meta = _sequential_cluster_meta(cluster_ids)
+    return with_missingness(merge((
         estimate = est,
         se = se_out,
         ci_lower = ci_lower,
@@ -879,7 +966,7 @@ function _run_survival_lmtp_core(
         density_ratio = is_discrete ? :classification : :gaussian,
         positivity = positivity,
         n_changed = n_changed,
-    ), miss.meta)
+    ), cluster_meta), miss.meta)
 end
 
 """
@@ -920,8 +1007,8 @@ function run_survival_lmtp(
     censoring::Vector{Symbol} = Symbol[],
     delta::Float64 = 1.0,
     horizon::Union{Nothing, Int} = nothing,
-    folds::Int = recommend_folds(nrow(data)),
-    learners = recommend_learners(nrow(data)),
+    folds::Int = nrow(data) < 1 ? 2 : recommend_folds(nrow(data)),
+    learners = recommend_learners(max(1, nrow(data))),
     learners_trt = (:logistic, :mean),
     lower_q = mtp_settings().lower_q,
     upper_q = mtp_settings().upper_q,
@@ -931,6 +1018,8 @@ function run_survival_lmtp(
     handle_missing::Symbol = :drop,
     trunc::Real = 10.0,
     weight_truncation::Bool = true,
+    cluster::Union{Nothing, Symbol, AbstractVector} = nothing,
+    fold_groups::Union{Nothing, AbstractVector} = nothing,
 )
     T = length(treatments)
     T >= 1 || throw(ArgumentError("need at least one treatment time"))
@@ -957,6 +1046,8 @@ function run_survival_lmtp(
         handle_missing = handle_missing,
         trunc = Float64(trunc),
         weight_truncation = weight_truncation,
+        cluster = cluster,
+        fold_groups = fold_groups,
     )
 end
 
@@ -979,14 +1070,16 @@ function run_survival_lmtp(
     data::DataFrame,
     estimand::CompetingRiskSurvivalPolicy;
     delta::Float64 = 1.0,
-    folds::Int = recommend_folds(nrow(data)),
-    learners = recommend_learners(nrow(data)),
+    folds::Int = nrow(data) < 1 ? 2 : recommend_folds(nrow(data)),
+    learners = recommend_learners(max(1, nrow(data))),
     learners_trt = (:logistic, :mean),
     rng::AbstractRNG = StableRNG(42),
     handle_missing::Symbol = :drop,
     trunc::Real = 10.0,
     weight_truncation::Bool = true,
     policies = estimand.policies,
+    cluster::Union{Nothing, Symbol, AbstractVector} = nothing,
+    fold_groups::Union{Nothing, AbstractVector} = nothing,
 )
     T = length(estimand.treatments)
     pols = _normalise_survival_discrete_policies(policies, T; allow_empty = true)
@@ -1010,6 +1103,8 @@ function run_survival_lmtp(
         handle_missing = handle_missing,
         trunc = Float64(trunc),
         weight_truncation = weight_truncation,
+        cluster = cluster,
+        fold_groups = fold_groups,
     )
 end
 

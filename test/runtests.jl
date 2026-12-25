@@ -127,6 +127,8 @@ println(stderr, "TEST_IMPORTS_DONE (group=$(_TEST_GROUP))"); flush(stderr)
         @include_test "test_two_part_lmtp.jl"
         @include_test "test_count_lmtp.jl"
         @include_test "test_bootstrap_lmtp.jl"
+        @include_test "test_v010_inference_gating.jl"
+        @include_test "test_v010_bayesian_and_bridges.jl"
     end
     if _RUN_EXTENDED
         @include_test "test_rxinfer_load.jl"

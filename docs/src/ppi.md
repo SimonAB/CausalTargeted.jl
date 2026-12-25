@@ -215,6 +215,10 @@ descriptive binary state transitions between ordered visits ``1 \le s < t``:
   ``\theta_{\mathrm{den}}`` (visit set ``\{s\}``), followed by the
   delta-method influence function
   ``\phi_{\psi, i} = (\phi_{\mathrm{num}, i} - \psi\,\phi_{\mathrm{den}, i}) / \theta_{\mathrm{den}}``.
+  When the observed numerator is empty, ordinary standard errors and intervals
+  are withheld with `diagnostics.inference_status = :empty_numerator`; when
+  linear Wald intervals cross ``[0, 1]`` or the estimate lies on the boundary,
+  intervals switch to logit-scale or ``[0, 1]``-clipped Wald bounds.
 
 ```@example ppi
 joint = LongitudinalPPISpec(;
@@ -233,7 +237,12 @@ acq = LongitudinalPPISpec(;
 
 ## Scope and API
 
-Use independent subjects, a common schedule and fully recorded covariates.
+Use independent subjects (or pass `cluster` to `run_longitudinal_ppi` for
+cluster-robust sandwich covariance), a common schedule, and numeric history
+covariates (`LogisticObservation` handles missing history covariates via mean
+imputation plus a missingness indicator). `CausalDynamics.joint_uncertainty`
+converts a [`LongitudinalPPIResult`](@ref) for downstream uncertainty
+propagation.
 Supply one prediction per visit, valid under every mask used. In particular,
 avoid training on the analysis cohort or using a masked outcome to construct
 its own prediction. The implementation cannot infer the provenance of a column.

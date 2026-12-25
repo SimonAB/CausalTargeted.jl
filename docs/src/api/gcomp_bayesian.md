@@ -54,10 +54,11 @@ Fits a conjugate Gaussian outcome model or a one-level random-intercept Gaussian
 outcome model via structured variational inference ``q(\beta, b) q(\sigma_\varepsilon^{-2}) q(\sigma_b^{-2})``
 with exact Schur-complement block algebra and exact affine prior
 reparameterisation, integrating over the cluster random-effect distribution when
-evaluating marginal policy contrasts. Loading `PSIS` (`using PSIS`) activates
-`CausalTargetedPSISExt` for `correction = :psis`, which withholds intervals and
-covariance if operational gates (`khat < 0.7`, `ess >= 400`, `mcse / sd <= 0.05`)
-fail rather than falling back to raw VI. See
+evaluating marginal policy contrasts. `correction = :psis` uses a built-in
+pure-Julia Vehtari et al. (2024) / Zhang–Stephens GPD PSIS smoother by default
+(loading `PSIS` optionally overrides the smoother via `CausalTargetedPSISExt`),
+and withholds intervals and covariance if operational gates (`khat < 0.7`,
+`ess >= 400`, `mcse / sd <= 0.05`) fail rather than falling back to raw VI. See
 [Bayesian Gaussian & cluster](../bayesian.md) for the non-clustered conjugate
 contract.
 
@@ -106,7 +107,12 @@ Schur-complement structured Laplace–Gaussian VI (zero dense ``N \times N`` or
 ``b_k \sim \mathrm{Normal}(0, \sigma_b^2)`` via exact log-normal expectation
 (`exp(η + 0.5 σ_b²)`) for standard counts, `exp(η + 0.5 (σ_ε² + σ_b²))` for
 log-normal positive intensity, and 25-node Gauss–Hermite quadrature for
-presence and zero-truncated count intensity.
+presence and zero-truncated count intensity. Categorical predictors (`String`,
+`Symbol`, and `CategoricalValue`) are encoded automatically,
+`bayesian_policy_contrast` supports `offset = :empirical` to reuse the fitted
+offset column on the target cohort, and `posterior_predictive` draws replicate
+outcomes (`Y_rep`) with observed-vs-predicted quantile summaries and posterior
+predictive p-values for `BayesianClusterHurdleFit` and `BayesianClusterGCompFit`.
 
 ```@docs
 ClusterCountPrior
@@ -116,4 +122,17 @@ ClusterHurdlePrior
 BayesianClusterHurdleFit
 fit_bayesian_cluster_hurdle
 bayesian_policy_contrast
+posterior_predictive
+```
+
+## Cross-package uncertainty bridges
+
+`CausalDynamics.joint_uncertainty` methods are defined for
+[`LongitudinalPPIResult`](@ref), [`MixedGComputationResult`](@ref), and
+[`MMRMResult`](@ref). For two-part hurdle outputs (LMTP or Bayesian hurdle
+contrasts), [`joint_uncertainty_from_hurdle`](@ref) combines presence and
+intensity parts into a single `CausalDynamics.JointUncertainty` object.
+
+```@docs
+joint_uncertainty_from_hurdle
 ```

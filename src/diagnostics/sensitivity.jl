@@ -55,11 +55,24 @@ function tipping_point_bias(est::Real, se::Real; alpha::Real = 0.05)
 end
 
 """
-    partial_r2_calibration(est, se; r2_du=0.01, r2yu=0.01, n, df_adjust=1) -> NamedTuple
+    bias_to_null(est, se; alpha=0.05) -> NamedTuple
+
+Alias for [`tipping_point_bias`](@ref): smallest additive bias that would move
+a Wald CI to include zero (sign flip / nullification).
+"""
+bias_to_null(est::Real, se::Real; alpha::Real = 0.05) =
+    tipping_point_bias(est, se; alpha = alpha)
+
+"""
+    partial_r2_calibration(est, se; r2_du=0.01, r2_yu=0.01, n=100, df_adjust=1, df=nothing, n_clusters=nothing) -> NamedTuple
 
 Approximate relative bias from an omitted confounder with partial *R*² with
-treatment (`r2_du`) and outcome (`r2yu`), following the spirit of Cinelli &
-Hazlett (2020). Returns `adjusted_est`, `bias`, `rel_bias`.
+treatment (`r2_du`) and outcome (`r2_yu`), following the spirit of Cinelli &
+Hazlett (2020). Returns `adjusted_est`, `bias`, `rel_bias`, `r2_du`, `r2_yu`, `df`.
+
+For cluster-randomised designs, pass `n_clusters` to use
+`df = max(n_clusters - df_adjust - 1, 1)` instead of row-level `n - df_adjust - 1`,
+or supply `df` directly.
 
 Assumptions are strong (linear / residualised); treat as a calibration dial.
 """
@@ -70,18 +83,31 @@ function partial_r2_calibration(
     r2_yu::Real = 0.01,
     n::Integer = 100,
     df_adjust::Integer = 1,
+    df::Union{Nothing, Real} = nothing,
+    n_clusters::Union{Nothing, Integer} = nothing,
 )
     e = Float64(est)
     s = Float64(se)
+    eff_df = if df !== nothing
+        df_val = Float64(df)
+        (isfinite(df_val) && df_val > 0.0) || throw(ArgumentError("df must be positive and finite; got $df"))
+        df_val
+    elseif n_clusters !== nothing
+        nc = Int(n_clusters)
+        nc >= 1 || throw(ArgumentError("n_clusters must be ≥ 1; got $n_clusters"))
+        Float64(max(nc - Int(df_adjust) - 1, 1))
+    else
+        Float64(max(Int(n) - Int(df_adjust) - 1, 1))
+    end
     (!isfinite(e) || !isfinite(s) || s <= 0) && return (
-        adjusted_est = NaN, bias = NaN, rel_bias = NaN, r2_du = Float64(r2_du), r2_yu = Float64(r2_yu),
+        adjusted_est = NaN, bias = NaN, rel_bias = NaN,
+        r2_du = Float64(r2_du), r2_yu = Float64(r2_yu), df = eff_df,
     )
     # BF = sqrt(r2_yu * r2_du / ((1-r2_yu)*(1-r2_du))) * se * sqrt(df)
-    df = max(Int(n) - Int(df_adjust) - 1, 1)
     r_d = clamp(Float64(r2_du), 0.0, 0.999)
     r_y = clamp(Float64(r2_yu), 0.0, 0.999)
     bf = sqrt((r_y * r_d) / ((1 - r_y) * (1 - r_d) + 1e-15))
-    bias = sign(e) * bf * s * sqrt(df)
+    bias = sign(e) * bf * s * sqrt(eff_df)
     adj = e - bias
     return (
         adjusted_est = adj,
@@ -89,11 +115,12 @@ function partial_r2_calibration(
         rel_bias = abs(e) > 1e-12 ? abs(bias / e) : NaN,
         r2_du = r_d,
         r2_yu = r_y,
+        df = eff_df,
     )
 end
 
 """
-    sensitivity_report(est, se; n, alpha, r2_grid) -> DataFrame
+    sensitivity_report(est, se; n, alpha, r2_grid, df_adjust, df, n_clusters) -> DataFrame
 
 One-row tipping point plus a small grid of partial-*R*² calibrations.
 """
@@ -103,6 +130,9 @@ function sensitivity_report(
     n::Integer = 100,
     alpha::Real = 0.05,
     r2_grid = [0.01, 0.05, 0.10],
+    df_adjust::Integer = 1,
+    df::Union{Nothing, Real} = nothing,
+    n_clusters::Union{Nothing, Integer} = nothing,
 )
     tip = tipping_point_bias(est, se; alpha = alpha)
     rows = Dict{String, Any}[]
@@ -118,7 +148,11 @@ function sensitivity_report(
         "rel_bias" => missing,
     ))
     for r2 in r2_grid
-        cal = partial_r2_calibration(est, se; r2_du = r2, r2_yu = r2, n = n)
+        cal = partial_r2_calibration(
+            est, se;
+            r2_du = r2, r2_yu = r2, n = n, df_adjust = df_adjust,
+            df = df, n_clusters = n_clusters,
+        )
         push!(rows, Dict(
             "kind" => "partial_r2",
             "est" => Float64(est),

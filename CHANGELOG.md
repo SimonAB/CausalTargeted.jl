@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-25
+
+### Added
+
+- **Sequential & survival LMTP**: `run_sequential_lmtp` and `run_survival_lmtp`
+  accept `cluster` (for cluster-robust EIF standard errors with `t(K - 1)`
+  critical values) and `fold_groups` (for grouped cross-fitting).
+- **Longitudinal VA-PPI**: `run_longitudinal_ppi` accepts `cluster` to sum
+  subject-level influence curves within clusters for cluster-robust sandwich
+  covariance.
+- **Sensitivity analysis**: export `bias_to_null` (alias for
+  `tipping_point_bias`), and add cluster-aware `df` and `n_clusters` keyword
+  arguments to `partial_r2_calibration` and `sensitivity_report`.
+- **Partial interference**: `run_partial_interference` now supports
+  `handle_missing = :ipcw` (inverse-probability-of-observation weighting) and
+  exposes `propensity_diagnostics` (`min_propensity`, `max_propensity`,
+  `cluster_ess`, `max_weight_share`, `positivity_ok`).
+- **Bayesian cluster g-computation & hurdle models**: built-in pure-Julia
+  GPD PSIS tail smoother fallback (Zhang–Stephens / Vehtari et al. 2024) so
+  `correction = :psis` works without loading `PSIS.jl`; exported
+  `posterior_predictive` for `BayesianClusterHurdleFit` and
+  `BayesianClusterGCompFit`; automatic categorical (`String`, `Symbol`,
+  `CategoricalValue`) covariate encoding; and `offset = :empirical` in
+  `bayesian_policy_contrast`.
+- **Cross-package uncertainty**: `CausalDynamics.joint_uncertainty` bridges for
+  `LongitudinalPPIResult`, `MixedGComputationResult`, and `MMRMResult`, plus
+  exported `joint_uncertainty_from_hurdle` for combining two-part hurdle
+  presence and intensity results.
+
+### Changed
+
+- **Sequential & survival LMTP**: add tiny-sample (`:insufficient_sample`)
+  and severe cumulative weight-concentration (`:concentrated_weights` in
+  `run_sequential_lmtp`) inference gating, withholding confidence intervals
+  when cumulative weights concentrate or sample/cluster/fold-group counts are
+  too small.
+- **Longitudinal VA-PPI**: `ConditionalAcquisition` withholds standard errors
+  and intervals (`:empty_numerator`) when the observed numerator is empty, and
+  switches to boundary-aware logit or `[0, 1]`-clipped Wald intervals when
+  linear bounds cross `[0, 1]` or the estimate lies on the boundary;
+  `LogisticObservation` handles missing history covariates via mean imputation
+  plus a missingness indicator.
+
 ## [0.9.8] - 2026-12-23
 
 ### Fixed

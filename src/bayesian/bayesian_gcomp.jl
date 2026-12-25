@@ -152,15 +152,22 @@ function _bayesian_design(schema, basis, data, treatment, covariates, treatment_
     categorical_levels = ())
     frame = _bayesian_predictor_frame(data, treatment, covariates)
     length(treatment_values) == nrow(frame) || throw(DimensionMismatch("treatment override length must match target rows"))
-    for (column, levels) in categorical_levels
-        values = column == treatment ? treatment_values : frame[!, column]
-        all(value -> value in levels, values) || throw(ArgumentError(
-            "predictor :$column contains an unseen categorical level"))
-    end
     X = if basis === nothing
-        frame[!, treatment] = collect(treatment_values)
-        design_matrix(schema, frame)
+        enc_frame = _encode_bayesian_frame(frame)
+        enc_trt = _encode_bayesian_column(collect(treatment_values))
+        for (column, levels) in categorical_levels
+            values = column == treatment ? enc_trt : enc_frame[!, column]
+            all(value -> value in levels, values) || throw(ArgumentError(
+                "predictor :$column contains an unseen categorical level"))
+        end
+        enc_frame[!, treatment] = enc_trt
+        design_matrix(schema, enc_frame)
     else
+        for (column, levels) in categorical_levels
+            values = column == treatment ? treatment_values : frame[!, column]
+            all(value -> value in levels, values) || throw(ArgumentError(
+                "predictor :$column contains an unseen categorical level"))
+        end
         Matrix{Float64}(basis(frame, collect(treatment_values)))
     end
     size(X) == (nrow(frame), p) || throw(DimensionMismatch("basis must retain $p columns in the fitted order"))
@@ -219,8 +226,9 @@ function fit_bayesian_gcomp(data::AbstractDataFrame, outcome::Symbol, treatment:
     graph_status = _bayesian_identification(identification, treatment, outcome, covariates)
     # Preserve the conservative summary without discarding graph provenance.
     status = basis === nothing ? graph_status : :user_assumed
-    schema = fit_covariate_schema(frame, [treatment; covariates])
-    covariate_schema = fit_covariate_schema(frame, covariates)
+    enc_frame = _encode_bayesian_frame(frame)
+    schema = fit_covariate_schema(enc_frame, [treatment; covariates])
+    covariate_schema = fit_covariate_schema(enc_frame, covariates)
     p = length(prior.mean)
     X = _bayesian_design(schema, basis, frame, treatment, covariates, frame[!, treatment], p)
     posterior = _bayesian_gaussian_posterior(X[observed, :], y, prior; observation_variance)
@@ -229,10 +237,11 @@ function fit_bayesian_gcomp(data::AbstractDataFrame, outcome::Symbol, treatment:
     variance_diagnostics = (; prior_variance, posterior_variance,
         posterior_to_prior_ratio = posterior_variance ./ prior_variance)
     feature_names = basis === nothing ? ["(Intercept)"; schema.feature_names] : ["basis_$j" for j in 1:p]
+    cat_source = basis === nothing ? enc_frame : frame
     design_metadata = (; feature_names, n_columns = p,
         basis_source = basis === nothing ? :covariate_schema : :user_function,
-        adjustment = copy(covariates), categorical_levels = _bayesian_categorical_levels(frame),
-        treatment_levels = collect(unique(frame[!, treatment])),
+        adjustment = copy(covariates), categorical_levels = _bayesian_categorical_levels(cat_source),
+        treatment_levels = collect(unique(cat_source[!, treatment])),
         outcome_scaling = :none)
     metadata = (; identification_status = status,
         graph_identification_status = graph_status,
@@ -272,11 +281,12 @@ function bayesian_policy_contrast(fit::BayesianGCompFit, target::AbstractDataFra
     !isempty(deltas) && all(isfinite, deltas) || throw(ArgumentError("deltas must be non-empty and finite"))
     frame = _bayesian_predictor_frame(target, fit.treatment, fit.covariates)
     nrow(frame) > 0 || throw(ArgumentError("target cohort must contain at least one row"))
-    a = frame[!, fit.treatment]
+    enc_frame = fit.basis === nothing ? _encode_bayesian_frame(frame) : frame
+    a = enc_frame[!, fit.treatment]
     p = length(fit.posterior_mean)
     categorical_levels = fit.design_metadata.categorical_levels
     X = _bayesian_design(fit.schema, fit.basis, frame, fit.treatment, fit.covariates, a, p; categorical_levels)
-    W = transform_covariates(fit.covariate_schema, frame)
+    W = transform_covariates(fit.covariate_schema, enc_frame)
     discrete_values = policy isa DiscreteTreatmentPolicy ?
         _bayesian_discrete_values(a, W, policy, fit.design_metadata.treatment_levels) : nothing
     C = Matrix{Float64}(undef, length(deltas), p)

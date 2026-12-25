@@ -99,8 +99,9 @@ function fit_bayesian_logistic(data::AbstractDataFrame, outcome::Symbol, treatme
         throw(ArgumentError("observed outcomes must be binary numeric values zero or one"))
     y = Vector{Float64}(values)
     graph_status = _bayesian_identification(identification, treatment, outcome, covariates)
-    schema = fit_covariate_schema(frame, [treatment; covariates])
-    covariate_schema = fit_covariate_schema(frame, covariates)
+    enc_frame = _encode_bayesian_frame(frame)
+    schema = fit_covariate_schema(enc_frame, [treatment; covariates])
+    covariate_schema = fit_covariate_schema(enc_frame, covariates)
     p = length(prior.mean)
     X = _bayesian_design(schema, basis, frame, treatment, covariates, frame[!, treatment], p)
     extension = Base.get_extension(CausalTargeted, :CausalTargetedRxInferExt)
@@ -113,10 +114,11 @@ function fit_bayesian_logistic(data::AbstractDataFrame, outcome::Symbol, treatme
     usable = engine.converged && _logistic_valid_covariance(selected, p)
     posterior_covariance = usable ? copy(selected) : fill(NaN, p, p)
     feature_names = basis === nothing ? ["(Intercept)"; schema.feature_names] : ["basis_$j" for j in 1:p]
+    cat_source = basis === nothing ? enc_frame : frame
     design_metadata = (; feature_names, n_columns = p,
         basis_source = basis === nothing ? :covariate_schema : :user_function,
-        adjustment = copy(covariates), categorical_levels = _bayesian_categorical_levels(frame),
-        treatment_levels = collect(unique(frame[!, treatment])), outcome_scaling = :none)
+        adjustment = copy(covariates), categorical_levels = _bayesian_categorical_levels(cat_source),
+        treatment_levels = collect(unique(cat_source[!, treatment])), outcome_scaling = :none)
     status = usable ? :converged : (engine.status == :converged ? :covariance_unavailable : engine.status)
     metadata = (; identification_status = basis === nothing ? graph_status : :user_assumed,
         graph_identification_status = graph_status, outcome_model_status = :user_assumed, identification,
@@ -193,11 +195,12 @@ function bayesian_policy_contrast(fit::BayesianLogisticFit, target::AbstractData
     !isempty(deltas) && all(isfinite, deltas) || throw(ArgumentError("deltas must be non-empty and finite"))
     frame = _bayesian_predictor_frame(target, fit.treatment, fit.covariates)
     nrow(frame) > 0 || throw(ArgumentError("target cohort must contain at least one row"))
-    a = frame[!, fit.treatment]
+    enc_frame = fit.basis === nothing ? _encode_bayesian_frame(frame) : frame
+    a = enc_frame[!, fit.treatment]
     p, k = length(fit.posterior_mean), length(deltas)
     categorical_levels = fit.design_metadata.categorical_levels
     X = _bayesian_design(fit.schema, fit.basis, frame, fit.treatment, fit.covariates, a, p; categorical_levels)
-    W = transform_covariates(fit.covariate_schema, frame)
+    W = transform_covariates(fit.covariate_schema, enc_frame)
     discrete_values = policy isa DiscreteTreatmentPolicy ?
         _bayesian_discrete_values(a, W, policy, fit.design_metadata.treatment_levels) : nothing
     designs = [_bayesian_design(fit.schema, fit.basis, frame, fit.treatment, fit.covariates,

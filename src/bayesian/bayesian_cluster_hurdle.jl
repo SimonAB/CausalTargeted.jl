@@ -100,6 +100,18 @@ function fit_bayesian_cluster_hurdle(data::AbstractDataFrame, outcome::Symbol,
     !isempty(pos_in_obs) || throw(ArgumentError("hurdle fitting requires at least one positive outcome"))
     pos_rows = observed[pos_in_obs]
     df_pos = data[pos_rows, :]
+    if basis === nothing
+        for col in [treatment; covs]
+            full_col = _encode_bayesian_column(data[observed, col])
+            if !(Base.nonmissingtype(eltype(full_col)) <: Real)
+                full_levels = collect(StatsModels.levels(full_col))
+                pos_enc = _encode_bayesian_column(df_pos[!, col])
+                if Set(StatsModels.levels(pos_enc)) != Set(full_levels)
+                    df_pos[!, col] = categorical(pos_enc; levels = full_levels)
+                end
+            end
+        end
+    end
 
     pres_fit = fit_bayesian_cluster_logistic(df_pres, outcome, treatment, covariates;
         cluster, prior = prior.presence, basis, identification, handle_missing,
@@ -351,4 +363,85 @@ function bayesian_policy_contrast(fit::BayesianClusterHurdleFit, target::Abstrac
     return (; deltas = inp.deltas, mean = ov.mean, sd = ov.sd, lower = ov.lower, upper = ov.upper,
         mcse = ov.mcse, covariance = ov.covariance,
         overall = ov, presence = ps, intensity = it, metadata)
+end
+
+"""
+    posterior_predictive(fit::BayesianClusterHurdleFit, data::AbstractDataFrame;
+        n_draws=200, offset=nothing, rng=Random.default_rng()) -> (; draws::Matrix{Float64}, summary::NamedTuple)
+
+Draw posterior-predictive replicates `Y_rep` (`nrow(data) × n_draws`) from the
+fitted two-part hierarchical hurdle model (Bernoulli-logit presence followed by
+zero-truncated `:poisson`, zero-truncated `:nb2`, or `:lognormal` positive
+intensity). Cluster random intercepts are drawn conditionally on `fit` for
+observed clusters and from `Normal(0, σ_b²)` for unseen clusters.
+
+`offset` supports the same forms as [`bayesian_policy_contrast`](@ref),
+including `:empirical` to use `data[!, fit.offset]`.
+`summary` reports observed vs posterior-predictive mean, zero-rate, quantiles
+(`q05`, `q25`, `q50`, `q75`, `q95`, `q99`), and posterior predictive p-values.
+"""
+function posterior_predictive(fit::BayesianClusterHurdleFit, data::AbstractDataFrame;
+        n_draws::Int = 200,
+        offset::Union{Nothing, Real, Symbol, AbstractVector{<:Real}} = nothing,
+        rng::AbstractRNG = Random.default_rng())
+    n_draws >= 1 || throw(ArgumentError("n_draws must be positive"))
+    pf, inf = fit.presence_fit, fit.intensity_fit
+    frame = _bayesian_predictor_frame(data, pf.treatment, pf.covariates)
+    n = nrow(frame)
+    n > 0 || throw(ArgumentError("data must contain at least one row"))
+    off_res = _resolve_contrast_offset(fit.offset, data, offset)
+
+    p1 = length(pf.posterior_mean)
+    p2 = length(inf.posterior_mean)
+    X1 = _bayesian_design(pf.schema, pf.basis, frame, pf.treatment, pf.covariates,
+        frame[!, pf.treatment], p1; categorical_levels = pf.design_metadata.categorical_levels)
+    X2 = _bayesian_design(inf.schema, inf.basis, frame, inf.treatment, inf.covariates,
+        frame[!, inf.treatment], p2; categorical_levels = inf.design_metadata.categorical_levels)
+
+    S = Int(n_draws)
+    Z1 = randn(rng, p1, S)
+    ldiv!(pf.block_state.beta_precision_chol.U, Z1)
+    beta1_draws = Z1 .+ pf.posterior_mean
+    σ2_b1_draws = [rand(rng, InverseGamma(pf.cluster_shape, pf.cluster_scale)) for _ in 1:S]
+
+    is_lognormal = fit.family === :lognormal
+    d2 = is_lognormal ?
+        _sample_lognormal_global_draws(inf, S, rng, false) :
+        _sample_count_global_draws(inf, S, rng, false)
+
+    b1_mat = _sample_cluster_effects_for_data(
+        pf.block_state, pf.layout_raw.cluster_levels, data, fit.cluster,
+        beta1_draws, σ2_b1_draws, rng)
+    inf_levels = is_lognormal ? inf.stats_raw.cluster_levels : inf.layout_raw.cluster_levels
+    b2_mat = _sample_cluster_effects_for_data(
+        inf.block_state, inf_levels, data, fit.cluster,
+        d2.beta_draws, d2.σ2_b_draws, rng)
+
+    η1 = X1 * beta1_draws .+ b1_mat
+    η2 = off_res.mode === :zero ?
+        (X2 * d2.beta_draws .+ b2_mat) :
+        (X2 * d2.beta_draws .+ b2_mat .+ off_res.values)
+
+    draws = Matrix{Float64}(undef, n, S)
+    @inbounds for s in 1:S
+        σ_ε = is_lognormal ? sqrt(max(0.0, d2.σ2_eps_draws[s])) : 0.0
+        θs = (!is_lognormal && fit.family === :nb2) ? exp(d2.log_disp_draws[s]) : 1.0
+        for i in 1:n
+            p_i = _cl_logistic(η1[i, s])
+            if rand(rng) >= p_i
+                draws[i, s] = 0.0
+            elseif is_lognormal
+                draws[i, s] = exp(clamp(η2[i, s] + σ_ε * randn(rng), -20.0, 20.0))
+            elseif fit.family === :poisson
+                μ_i = exp(clamp(η2[i, s], -20.0, 20.0))
+                draws[i, s] = _rand_zt_poisson(rng, μ_i)
+            else
+                μ_i = exp(clamp(η2[i, s], -20.0, 20.0))
+                draws[i, s] = _rand_zt_nb2(rng, θs, μ_i)
+            end
+        end
+    end
+
+    summary = _posterior_predictive_summary(draws, data, fit.outcome)
+    return (; draws, summary)
 end

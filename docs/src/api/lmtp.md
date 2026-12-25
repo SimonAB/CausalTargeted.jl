@@ -151,6 +151,12 @@ resolve_cluster_ids
 
 ## Sequential & survival LMTP
 
+Both `run_sequential_lmtp` and `run_survival_lmtp` accept `cluster` (cluster-robust
+EIF standard errors) and `fold_groups` (grouped cross-fitting), and report
+`inference_status = :insufficient_sample` when sample, cluster, or fold-group counts
+are too small; `run_sequential_lmtp` also reports `:concentrated_weights` when
+cumulative weights exhibit severe concentration.
+
 ```@docs
 SequentialPolicy
 run_sequential_lmtp

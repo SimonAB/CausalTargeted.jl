@@ -44,7 +44,7 @@ function _ppi_roots(df, spec, method, correction; case_weights = ones(nrow(df)))
 end
 
 """
-    run_longitudinal_ppi(df, spec; method=:va_ppi_f, level=0.95, correction=:none)
+    run_longitudinal_ppi(df, spec; method=:va_ppi_f, level=0.95, correction=:none, cluster=nothing)
 
 Estimate a full-data longitudinal target from independent subjects under
 sequential missingness at random and positivity. [Li, Chen & Wu (2026),
@@ -60,11 +60,28 @@ The [`LongitudinalPPIResult`](@ref) reports joint subject-level inference
 including fitted observation-model uncertainty. `:md` uses the
 Mancl–DeRouen residual correction for linear targets. `:df` scales the
 covariance by the ratio of subjects to residual degrees of freedom.
+When `cluster` is supplied, subject influence curves are summed within each
+cluster to compute a cluster-robust sandwich covariance.
 Check `diagnostics.probability_ranges`, `support` and `mask_support`
 before interpreting Wald intervals. Weights are never clipped.
 """
 function run_longitudinal_ppi(df::AbstractDataFrame, spec::LongitudinalPPISpec;
-        method::Symbol = :va_ppi_f, level::Real = 0.95, correction::Symbol = :none)
+        method::Symbol = :va_ppi_f, level::Real = 0.95, correction::Symbol = :none,
+        cluster::Union{Nothing, Symbol, AbstractVector} = nothing)
+    cluster_ids = if cluster === nothing
+        nothing
+    elseif cluster isa Symbol
+        hasproperty(df, cluster) || throw(ArgumentError("cluster column :$cluster not found in data"))
+        col = collect(df[!, cluster])
+        any(ismissing, col) && throw(ArgumentError("cluster column :$cluster contains missing values"))
+        col
+    else
+        length(cluster) == nrow(df) || throw(ArgumentError("cluster length ($(length(cluster))) must match nrow(df) ($(nrow(df)))"))
+        col = collect(cluster)
+        any(ismissing, col) && throw(ArgumentError("cluster contains missing values"))
+        col
+    end
     fit = _ppi_roots(df, spec, method, correction)
-    return _ppi_finish(spec, method, fit.base, fit.refs, fit.diagnostics; level, correction)
+    return _ppi_finish(spec, method, fit.base, fit.refs, fit.diagnostics;
+                       level, correction, cluster_ids, cluster_label = cluster)
 end
