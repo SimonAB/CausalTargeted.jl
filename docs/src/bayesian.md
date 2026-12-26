@@ -90,3 +90,33 @@ draws posterior-predictive replicates with observed-vs-predicted summaries for
 `BayesianClusterHurdleFit` and `BayesianClusterGCompFit`. See
 [Bayesian logistic estimation](bayesian_logistic.md) for clustered logistic PSIS
 scaling limits at large ``K``.
+
+### Pairwise arm contrasts, targeted policies, and trajectory rollouts
+
+`bayesian_arm_contrasts` supports `pairwise = true` or explicit
+`contrasts = [(a, b), ...]` alongside `reference`, returning joint posterior
+covariance and directional probabilities (`prob_lt`, `prob_gt`). For in-silico
+counterfactual rules, `bayesian_policy_contrast` also accepts
+`multiplicative_shift_policy` and `dynamic_threshold_policy` (ranking or
+thresholding units by a baseline score column). To roll fitted
+`BayesianClusterGCompFit` or `BayesianClusterHurdleFit` transition models
+forward across discrete post-intervention steps ``k = 0, \dots, T`` under
+shared parameter and exogenous draws, call
+`CausalDynamics.simulate_counterfactual_trajectories(fit, baseline_df, interventions; horizon, state_col, lag_col)`.
+
+### Irregular-panel cluster hazard, rebound, and bivariate heterogeneity
+
+For sparse irregular-capture panels where fixed-session nonparametric survival
+LMTP gates small follow-up cells, `fit_bayesian_cluster_hazard` fits a
+`(1 | cluster)` complementary log-log (with ``\log(\Delta t_i)`` exposure
+offset) or logistic discrete-time hazard via exact 15-point Gauss–Hermite
+cluster marginalisation and Laplace covariance, paired with
+`bayesian_hazard_survival_contrast`. `fit_bayesian_saturating_rebound` and
+`bayesian_rebound_contrasts` model nonlinear saturating rebound kinetics
+``\mu_a(t) = K_a (1 - e^{-k_a t})`` with analytical Woodbury cluster
+marginalisation. For multi-trait studies testing coupled cluster heterogeneity
+between two outcomes, `fit_bayesian_bivariate_cluster` fits joint
+Gaussian+Gaussian (exact 2×2 Woodbury) or Gaussian+Poisson (exact closed-form
+conditional Gaussian + 15-point Gauss–Hermite) hierarchical models and reports
+posterior intervals and directional probabilities for ``\rho_{\text{cluster}}``
+(and ``\rho_{\text{resid}}``).

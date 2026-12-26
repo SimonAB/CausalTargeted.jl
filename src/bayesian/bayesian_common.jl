@@ -605,8 +605,30 @@ end
 # Shared bayesian_policy_contrast input preparation & draw summarisation
 # ---------------------------------------------------------------------------
 
+function _is_supported_bayesian_policy(policy)
+    return policy isa SmoothBoundedLogitShiftPolicy ||
+        policy isa DiscreteTreatmentPolicy ||
+        policy isa DynamicThresholdPolicy ||
+        (policy isa ShiftPolicy && policy.scale == "multiplicative")
+end
+
+function _bayesian_policy_constants(policy, deltas_f::Vector{Float64})
+    if policy isa SmoothBoundedLogitShiftPolicy
+        return (; kind = :smooth_bounded_logit_shift, lower = policy.lower, upper = policy.upper, deltas = copy(deltas_f))
+    elseif policy isa DiscreteTreatmentPolicy
+        return (; kind = :discrete, policy = deepcopy(policy), deltas = copy(deltas_f))
+    elseif policy isa DynamicThresholdPolicy
+        return (; kind = :dynamic_threshold, score_col = policy.score_col,
+            treated_value = policy.treated_value, control_value = policy.control_value,
+            top_fraction = policy.top_fraction, threshold = policy.threshold,
+            higher_is_targeted = policy.higher_is_targeted, deltas = copy(deltas_f))
+    else
+        return (; kind = :multiplicative_shift, lower_q = policy.lower_q, upper_q = policy.upper_q, deltas = copy(deltas_f))
+    end
+end
+
 function _build_bayesian_policy_designs(fit, frame::DataFrame, a, discrete_values,
-        deltas::Vector{Float64}, policy)
+        deltas::Vector{Float64}, policy; target::AbstractDataFrame = frame)
     p = length(fit.posterior_mean)
     categorical_levels = fit.design_metadata.categorical_levels
     X_obs = _bayesian_design(fit.schema, fit.basis, frame, fit.treatment, fit.covariates, a, p;
@@ -614,8 +636,13 @@ function _build_bayesian_policy_designs(fit, frame::DataFrame, a, discrete_value
     m = length(deltas)
     X_policies = Vector{Matrix{Float64}}(undef, m)
     for (j, δ) in enumerate(deltas)
-        shifted = policy isa DiscreteTreatmentPolicy ? discrete_values :
+        shifted = if policy isa DiscreteTreatmentPolicy
+            discrete_values
+        elseif policy isa DynamicThresholdPolicy
+            apply_dynamic_threshold_policy(target, a, δ, policy)
+        else
             apply_policy_values(Float64.(a), δ, policy)
+        end
         X_policies[j] = _bayesian_design(fit.schema, fit.basis, frame, fit.treatment, fit.covariates, shifted, p;
             categorical_levels)
     end
@@ -626,8 +653,8 @@ function _prepare_bayesian_contrast_inputs(fit, target::AbstractDataFrame, polic
         deltas, n_draws::Integer, level::Real, mc_level::Real,
         weighting::Symbol, cluster::Union{Nothing, Symbol},
         correction::Symbol, check_mc_level::Bool = true)
-    policy isa Union{SmoothBoundedLogitShiftPolicy, DiscreteTreatmentPolicy} ||
-        throw(ArgumentError("use a fixed-bound smooth policy or DiscreteTreatmentPolicy; clamped ShiftPolicy is unsupported"))
+    _is_supported_bayesian_policy(policy) ||
+        throw(ArgumentError("use a fixed-bound smooth policy, multiplicative_shift_policy, DynamicThresholdPolicy, or DiscreteTreatmentPolicy; clamped additive ShiftPolicy is unsupported"))
     correction in (:none, :psis) || throw(ArgumentError("correction must be :none or :psis"))
     n_draws >= 2 || throw(ArgumentError("n_draws must be at least 2"))
     isfinite(level) && 0 < level < 1 || throw(ArgumentError("level must lie strictly between zero and one"))
@@ -649,10 +676,8 @@ function _prepare_bayesian_contrast_inputs(fit, target::AbstractDataFrame, polic
     W_cov = transform_covariates(fit.covariate_schema, enc_frame)
     discrete_values = policy isa DiscreteTreatmentPolicy ?
         _bayesian_discrete_values(a, W_cov, policy, fit.design_metadata.treatment_levels) : nothing
-    designs = _build_bayesian_policy_designs(fit, frame, a, discrete_values, deltas_f, policy)
-    policy_constants = policy isa SmoothBoundedLogitShiftPolicy ?
-        (; kind = :smooth_bounded_logit_shift, lower = policy.lower, upper = policy.upper, deltas = copy(deltas_f)) :
-        (; kind = :discrete, policy = deepcopy(policy), deltas = copy(deltas_f))
+    designs = _build_bayesian_policy_designs(fit, frame, a, discrete_values, deltas_f, policy; target)
+    policy_constants = _bayesian_policy_constants(policy, deltas_f)
     return (; deltas = deltas_f, m = length(deltas_f), frame, n_target, w, a,
         discrete_values, p = designs.p, X_obs = designs.X_obs, X_policies = designs.X_policies,
         policy_constants)

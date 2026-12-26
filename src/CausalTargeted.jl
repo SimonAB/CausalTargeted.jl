@@ -89,6 +89,9 @@ include("learners/bayesian_learner.jl")
 include("bayesian/bayesian_cluster_logistic.jl")
 include("bayesian/bayesian_cluster_count.jl")
 include("bayesian/bayesian_cluster_hurdle.jl")
+include("bayesian/trajectory_rollout_bridge.jl")
+include("bayesian/bayesian_cluster_hazard.jl")
+include("bayesian/bayesian_bivariate_cluster.jl")
 
 # MSM, DiD, spatial confounding & sensitivity analysis
 include("msm/repeated_outcome_msm.jl")
@@ -154,6 +157,7 @@ export Estimand, ShiftPolicy, InterventionalMean, LongitudinalPolicy
 export shift_policy_from_settings, estimand_engine, estimand_from_pathway_task
 export estimand_from_query, longitudinal_estimand
 export additive_shift_policy, multiplicative_shift_policy, threshold_shift_policy
+export DynamicThresholdPolicy, dynamic_threshold_policy
 export apply_policy_values
 export SmoothBoundedLogitShiftPolicy, smooth_bounded_logit_shift_policy
 export FeasibleAdditiveShiftPolicy, feasible_additive_shift_policy
@@ -207,6 +211,9 @@ export BayesianLogisticFit, fit_bayesian_logistic
 export BayesianClusterLogisticFit, fit_bayesian_cluster_logistic
 export BayesianClusterCountFit, fit_bayesian_cluster_count
 export BayesianClusterHurdleFit, fit_bayesian_cluster_hurdle
+export BayesianClusterHazardFit, fit_bayesian_cluster_hazard, bayesian_hazard_survival_contrast
+export BayesianSaturatingReboundFit, fit_bayesian_saturating_rebound, bayesian_rebound_contrasts
+export BayesianBivariateClusterFit, fit_bayesian_bivariate_cluster
 export bayesian_policy_contrast, bayesian_arm_contrasts, predictive_missing_outcomes, posterior_predictive
 export joint_uncertainty_from_hurdle, joint_uncertainty_from_lmtp_contrast, joint_uncertainty_from_partial_interference
 

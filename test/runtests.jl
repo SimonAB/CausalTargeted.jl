@@ -130,6 +130,10 @@ println(stderr, "TEST_IMPORTS_DONE (group=$(_TEST_GROUP))"); flush(stderr)
         @include_test "test_v010_inference_gating.jl"
         @include_test "test_v010_bayesian_and_bridges.jl"
         @include_test "test_v0910_remaining_gaps.jl"
+        @include_test "test_issue56_bayesian_contrasts.jl"
+        @include_test "test_issue39_rollout_bridge.jl"
+        @include_test "test_issue54_hazard_rebound.jl"
+        @include_test "test_issue55_bivariate_cluster.jl"
     end
     if _RUN_EXTENDED
         @include_test "test_rxinfer_load.jl"

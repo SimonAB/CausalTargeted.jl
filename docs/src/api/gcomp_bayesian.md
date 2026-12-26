@@ -124,6 +124,16 @@ fit_bayesian_cluster_hurdle
 bayesian_policy_contrast
 bayesian_arm_contrasts
 posterior_predictive
+DynamicThresholdPolicy
+dynamic_threshold_policy
+BayesianClusterHazardFit
+fit_bayesian_cluster_hazard
+bayesian_hazard_survival_contrast
+BayesianSaturatingReboundFit
+fit_bayesian_saturating_rebound
+bayesian_rebound_contrasts
+BayesianBivariateClusterFit
+fit_bayesian_bivariate_cluster
 ```
 
 ## Cross-package uncertainty bridges

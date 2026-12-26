@@ -267,7 +267,7 @@ function bayesian_policy_contrast(fit::BayesianClusterHurdleFit, target::Abstrac
     inp = _prepare_bayesian_contrast_inputs(pf, target, policy;
         deltas, n_draws, level, mc_level, weighting, cluster, correction, check_mc_level = false)
     int_designs = _build_bayesian_policy_designs(inf, inp.frame, inp.a, inp.discrete_values,
-        inp.deltas, policy)
+        inp.deltas, policy; target)
     off_res = _resolve_contrast_offset(fit.offset, target, offset)
     fit_meta = (; fit.metadata..., contrast_offset_mode = off_res.mode,
         contrast_offset_column = off_res.column)
@@ -480,6 +480,8 @@ function bayesian_arm_contrasts(
     target::AbstractDataFrame;
     reference,
     arms = nothing,
+    pairwise::Bool = false,
+    contrasts::Union{Nothing, AbstractVector} = nothing,
     n_draws::Integer = 2000,
     rng::AbstractRNG = Random.default_rng(),
     level::Real = 0.95,
@@ -500,11 +502,31 @@ function bayesian_arm_contrasts(
     arm_list = arms === nothing ?
         [a for a in obs_levels if string(a) != string(reference)] :
         collect(arms)
-    !isempty(arm_list) || throw(ArgumentError("at least one non-reference arm is required"))
-    all_arms = vcat([reference], arm_list)
+    all_arms = vcat([reference], [a for a in arm_list if string(a) != string(reference)])
+
+    contrast_pairs = if contrasts !== nothing
+        !isempty(contrasts) || throw(ArgumentError("contrasts must be non-empty when supplied"))
+        pairs = Tuple{Any, Any}[]
+        for pr in contrasts
+            length(pr) == 2 || throw(ArgumentError("each contrast must be a 2-tuple (a, b)"))
+            a, b = pr[1], pr[2]
+            any(x -> string(x) == string(a), all_arms) || push!(all_arms, a)
+            any(x -> string(x) == string(b), all_arms) || push!(all_arms, b)
+            push!(pairs, (a, b))
+        end
+        pairs
+    elseif pairwise
+        length(all_arms) >= 2 || throw(ArgumentError("at least two arms are required for pairwise contrasts"))
+        [(all_arms[j], all_arms[i]) for i in 1:(length(all_arms) - 1) for j in (i + 1):length(all_arms)]
+    else
+        !isempty(arm_list) || throw(ArgumentError("at least one non-reference arm is required"))
+        [(a, reference) for a in arm_list]
+    end
+
     M = length(all_arms)
-    C = length(arm_list)
-    contrast_labels = [Symbol(string(a), "_vs_", string(reference)) for a in arm_list]
+    C = length(contrast_pairs)
+    arm_index = Dict(string(a) => idx for (idx, a) in enumerate(all_arms))
+    contrast_labels = [Symbol(string(a), "_vs_", string(b)) for (a, b) in contrast_pairs]
 
     w = _target_row_weights(target, weighting, cluster)
     off_res = _resolve_contrast_offset(fit.offset, target, offset)
@@ -591,15 +613,27 @@ function bayesian_arm_contrasts(
         end
     end
 
-    c_ov = mean_ov[2:end, :] .- mean_ov[1:1, :]
-    c_pr = mean_pr[2:end, :] .- mean_pr[1:1, :]
-    c_in = mean_in[2:end, :] .- mean_in[1:1, :]
+    c_ov = Matrix{Float64}(undef, C, S)
+    c_pr = Matrix{Float64}(undef, C, S)
+    c_in = Matrix{Float64}(undef, C, S)
+    @inbounds for (k, (a, b)) in enumerate(contrast_pairs)
+        ia = arm_index[string(a)]
+        ib = arm_index[string(b)]
+        for s in 1:S
+            c_ov[k, s] = mean_ov[ia, s] - mean_ov[ib, s]
+            c_pr[k, s] = mean_pr[ia, s] - mean_pr[ib, s]
+            c_in[k, s] = mean_in[ia, s] - mean_in[ib, s]
+        end
+    end
 
     _part_sum(mat) = begin
         sm = _summarise_mc_draws(mat, Float64(level))
         cov_m = C == 1 ? reshape([var(vec(mat))], 1, 1) : cov(mat; dims = 2)
+        prob_lt = [mean(view(mat, k, :) .< 0.0) for k in 1:C]
+        prob_gt = [mean(view(mat, k, :) .> 0.0) for k in 1:C]
         (; mean = sm.mean, sd = sm.sd, lower = sm.lower, upper = sm.upper,
-           mcse = sm.mcse, covariance = Matrix{Float64}(cov_m))
+           mcse = sm.mcse, covariance = Matrix{Float64}(cov_m),
+           prob_lt = prob_lt, prob_gt = prob_gt)
     end
 
     arm_ov_sm = _summarise_mc_draws(mean_ov, Float64(level))
@@ -631,6 +665,7 @@ function bayesian_arm_contrasts(
         arms = arm_list,
         reference = reference,
         contrast_labels = contrast_labels,
+        contrast_pairs = contrast_pairs,
         arm_means = arm_means,
         overall = overall,
         presence = presence,

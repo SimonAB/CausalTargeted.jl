@@ -274,8 +274,8 @@ specified outcome model, which a credible interval does not establish.
 """
 function bayesian_policy_contrast(fit::BayesianGCompFit, target::AbstractDataFrame, policy;
     deltas, level::Real = 0.95)
-    policy isa Union{SmoothBoundedLogitShiftPolicy, DiscreteTreatmentPolicy} ||
-        throw(ArgumentError("use a fixed-bound smooth policy or DiscreteTreatmentPolicy; clamped ShiftPolicy is unsupported"))
+    _is_supported_bayesian_policy(policy) ||
+        throw(ArgumentError("use a fixed-bound smooth policy, multiplicative_shift_policy, DynamicThresholdPolicy, or DiscreteTreatmentPolicy; clamped additive ShiftPolicy is unsupported"))
     isfinite(level) && 0 < level < 1 || throw(ArgumentError("level must lie strictly between zero and one"))
     deltas = Float64.(collect(deltas))
     !isempty(deltas) && all(isfinite, deltas) || throw(ArgumentError("deltas must be non-empty and finite"))
@@ -291,8 +291,13 @@ function bayesian_policy_contrast(fit::BayesianGCompFit, target::AbstractDataFra
         _bayesian_discrete_values(a, W, policy, fit.design_metadata.treatment_levels) : nothing
     C = Matrix{Float64}(undef, length(deltas), p)
     for (j, δ) in enumerate(deltas)
-        shifted = policy isa DiscreteTreatmentPolicy ? discrete_values :
+        shifted = if policy isa DiscreteTreatmentPolicy
+            discrete_values
+        elseif policy isa DynamicThresholdPolicy
+            apply_dynamic_threshold_policy(target, a, δ, policy)
+        else
             apply_policy_values(Float64.(a), δ, policy)
+        end
         Xpolicy = _bayesian_design(fit.schema, fit.basis, frame, fit.treatment, fit.covariates, shifted, p; categorical_levels)
         C[j, :] = vec(mean(Xpolicy - X; dims = 1))
     end
@@ -302,9 +307,7 @@ function bayesian_policy_contrast(fit::BayesianGCompFit, target::AbstractDataFra
     reference = isinf(fit.posterior_df) ? Normal() : TDist(fit.posterior_df)
     q = quantile(reference, (1 + Float64(level)) / 2)
     halfwidth = q .* sqrt.(max.(diag(scale), 0))
-    policy_constants = policy isa SmoothBoundedLogitShiftPolicy ?
-        (; kind = :smooth_bounded_logit_shift, lower = policy.lower, upper = policy.upper, deltas = copy(deltas)) :
-        (; kind = :discrete, policy = deepcopy(policy), deltas = copy(deltas))
+    policy_constants = _bayesian_policy_constants(policy, deltas)
     metadata = (; fit.metadata..., functional = :policy_vs_observed, factual_reference = :observed,
         target = :fixed_cohort, n_target = nrow(frame), level = Float64(level),
         uncertainty = :coefficient_posterior, intervals = :pointwise,

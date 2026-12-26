@@ -186,8 +186,8 @@ coefficient mean, and covariance, intervals and MCSE are NaN.
 function bayesian_policy_contrast(fit::BayesianLogisticFit, target::AbstractDataFrame, policy;
     deltas, level::Real = 0.95, n_draws::Integer = 2000, mc_level::Real = 0.95,
     rng::AbstractRNG = Random.Xoshiro(42))
-    policy isa Union{SmoothBoundedLogitShiftPolicy, DiscreteTreatmentPolicy} ||
-        throw(ArgumentError("use a fixed-bound smooth policy or DiscreteTreatmentPolicy; clamped ShiftPolicy is unsupported"))
+    _is_supported_bayesian_policy(policy) ||
+        throw(ArgumentError("use a fixed-bound smooth policy, multiplicative_shift_policy, DynamicThresholdPolicy, or DiscreteTreatmentPolicy; clamped additive ShiftPolicy is unsupported"))
     isfinite(level) && 0 < level < 1 || throw(ArgumentError("level must lie strictly between zero and one"))
     isfinite(mc_level) && 0 < mc_level < 1 || throw(ArgumentError("mc_level must lie strictly between zero and one"))
     n_draws >= 2 || throw(ArgumentError("n_draws must be at least two"))
@@ -204,7 +204,9 @@ function bayesian_policy_contrast(fit::BayesianLogisticFit, target::AbstractData
     discrete_values = policy isa DiscreteTreatmentPolicy ?
         _bayesian_discrete_values(a, W, policy, fit.design_metadata.treatment_levels) : nothing
     designs = [_bayesian_design(fit.schema, fit.basis, frame, fit.treatment, fit.covariates,
-        policy isa DiscreteTreatmentPolicy ? discrete_values : apply_policy_values(Float64.(a), δ, policy),
+        policy isa DiscreteTreatmentPolicy ? discrete_values :
+        policy isa DynamicThresholdPolicy ? apply_dynamic_threshold_policy(target, a, δ, policy) :
+        apply_policy_values(Float64.(a), δ, policy),
         p; categorical_levels) for δ in deltas]
     usable = fit.metadata.uncertainty_available && _logistic_valid_covariance(fit.posterior_covariance, p)
     point_estimate = [mean(_policy_logistic.(Xp * fit.posterior_mean) - _policy_logistic.(X * fit.posterior_mean)) for Xp in designs]
@@ -229,9 +231,7 @@ function bayesian_policy_contrast(fit::BayesianLogisticFit, target::AbstractData
         (; lower_endpoint = (; lower = fill(NaN, k), upper = fill(NaN, k)),
             upper_endpoint = (; lower = fill(NaN, k), upper = fill(NaN, k)))
     end
-    policy_constants = policy isa SmoothBoundedLogitShiftPolicy ?
-        (; kind = :smooth_bounded_logit_shift, lower = policy.lower, upper = policy.upper, deltas = copy(deltas)) :
-        (; kind = :discrete, policy = deepcopy(policy), deltas = copy(deltas))
+    policy_constants = _bayesian_policy_constants(policy, deltas)
     metadata = (; fit.metadata..., functional = :policy_vs_observed, factual_reference = :observed,
         target = :fixed_cohort, n_target = nrow(frame), level = Float64(level),
         uncertainty = usable ? :gaussian_moment_approximation : :unavailable,

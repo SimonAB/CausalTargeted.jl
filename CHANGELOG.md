@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.11] - 2026-12-26
+
+### Added
+
+- **Pairwise multi-arm & targeted Bayesian contrasts** (#56):
+  - `bayesian_arm_contrasts` accepts `pairwise = true` and custom `contrasts = [(a, b), ...]`, returning `contrast_pairs`, full joint covariance, and directional posterior probabilities `prob_lt` / `prob_gt`.
+  - Exported `DynamicThresholdPolicy` / `dynamic_threshold_policy` and enabled both `DynamicThresholdPolicy` and `multiplicative_shift_policy` in `bayesian_policy_contrast`.
+- **Counterfactual trajectory rollout adapters** (#39):
+  - Extended `CausalDynamics.simulate_counterfactual_trajectories` for `BayesianClusterGCompFit` and `BayesianClusterHurdleFit` under shared parameter and exogenous draws.
+- **Irregular-panel cluster hazard & saturating rebound** (#54):
+  - Exported `BayesianClusterHazardFit`, `fit_bayesian_cluster_hazard` (15-point Gauss–Hermite cluster marginalisation + Laplace posterior with `:cloglog` `elapsed_days` offset and `:logit` links), and `bayesian_hazard_survival_contrast`.
+  - Exported `BayesianSaturatingReboundFit`, `fit_bayesian_saturating_rebound`, and `bayesian_rebound_contrasts`.
+- **Joint bivariate hierarchical cluster model** (#55):
+  - Exported `BayesianBivariateClusterFit` and `fit_bayesian_bivariate_cluster` (`family2 = :gaussian` via exact 2×2 Woodbury marginal likelihood; `family2 = :poisson` via exact closed-form conditional Gaussian marginalisation + 15-point Gauss–Hermite), reporting posterior credible intervals and directional probabilities for cross-outcome correlations.
+
 ## [0.9.10] - 2026-12-25
 
 ### Added
