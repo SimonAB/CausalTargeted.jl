@@ -475,6 +475,110 @@ treatment columns in `fit`. Returns `arms`, `reference`, `contrast_labels`,
 `arm_means`, `overall`, `presence`, `intensity` (each with `mean`, `sd`,
 `lower`, `upper`, `mcse`, `covariance`), `draws`, and `metadata`.
 """
+function _hurdle_arm_means_kernel!(
+    mean_pr::Matrix{Float64},
+    mean_in::Matrix{Float64},
+    mean_ov::Matrix{Float64},
+    j::Int,
+    η1::Matrix{Float64},
+    η2::Matrix{Float64},
+    w::Vector{Float64},
+    σ2_b1_draws::Vector{Float64},
+    σ2_b2_draws::Vector{Float64},
+    σ2_eps_draws::Vector{Float64},
+    log_disp_draws::Vector{Float64},
+    gh_x::Vector{Float64},
+    gh_w::Vector{Float64},
+    family::Symbol,
+    marginalize_random_effects::Bool,
+)
+    n_target, S = size(η1)
+    Q = length(gh_x)
+    exp_gh_p = Vector{Float64}(undef, Q)
+    exp_gh_i = Vector{Float64}(undef, Q)
+    is_lognormal = family === :lognormal
+    is_poisson   = family === :poisson
+    min_mu = exp(-20.0)
+    max_mu = exp(20.0)
+
+    @inbounds for s in 1:S
+        sb1 = marginalize_random_effects ? sqrt(max(0.0, σ2_b1_draws[s])) : 0.0
+        sb2 = marginalize_random_effects ? sqrt(max(0.0, σ2_b2_draws[s])) : 0.0
+        s_eps = is_lognormal ? sqrt(max(0.0, σ2_eps_draws[s])) : 0.0
+        θs = (!is_lognormal && !is_poisson) ? exp(log_disp_draws[s]) : 1.0
+        inv_θs = 1.0 / θs
+        if sb1 > 0.0
+            for q in 1:Q
+                exp_gh_p[q] = exp(-sb1 * gh_x[q])
+            end
+        end
+        if !is_lognormal && sb2 > 0.0
+            for q in 1:Q
+                exp_gh_i[q] = exp(sb2 * gh_x[q])
+            end
+        end
+        ln_shift = 0.5 * (s_eps^2 + sb2^2)
+
+        acc_pr = 0.0
+        acc_in = 0.0
+        acc_ov = 0.0
+        for i in 1:n_target
+            wi = w[i]
+            η1_is = η1[i, s]
+            p_i = if sb1 > 0.0
+                e1 = exp(-clamp(η1_is, -30.0, 30.0))
+                acc = 0.0
+                for q in 1:Q
+                    acc += gh_w[q] / (1.0 + e1 * exp_gh_p[q])
+                end
+                acc
+            else
+                _cl_logistic(η1_is)
+            end
+
+            η2_is = η2[i, s]
+            μ_pos_i = if is_lognormal
+                exp(clamp(η2_is + ln_shift, -20.0, 20.0))
+            elseif is_poisson
+                if sb2 > 0.0
+                    e2 = exp(clamp(η2_is, -20.0, 20.0))
+                    acc = 0.0
+                    for q in 1:Q
+                        μq = clamp(e2 * exp_gh_i[q], min_mu, max_mu)
+                        acc += gh_w[q] * (μq / max(-expm1(-μq), 1e-12))
+                    end
+                    acc
+                else
+                    μq = exp(clamp(η2_is, -20.0, 20.0))
+                    μq / max(-expm1(-μq), 1e-12)
+                end
+            else
+                if sb2 > 0.0
+                    e2 = exp(clamp(η2_is, -20.0, 20.0))
+                    acc = 0.0
+                    for q in 1:Q
+                        μq = clamp(e2 * exp_gh_i[q], min_mu, max_mu)
+                        p0 = exp(-θs * log1p(μq * inv_θs))
+                        acc += gh_w[q] * (μq / max(1.0 - p0, 1e-12))
+                    end
+                    acc
+                else
+                    μq = exp(clamp(η2_is, -20.0, 20.0))
+                    p0 = exp(-θs * log1p(μq * inv_θs))
+                    μq / max(1.0 - p0, 1e-12)
+                end
+            end
+            acc_pr += wi * p_i
+            acc_in += wi * μ_pos_i
+            acc_ov += wi * (p_i * μ_pos_i)
+        end
+        mean_pr[j, s] = acc_pr
+        mean_in[j, s] = acc_in
+        mean_ov[j, s] = acc_ov
+    end
+    return nothing
+end
+
 function bayesian_arm_contrasts(
     fit::BayesianClusterHurdleFit,
     target::AbstractDataFrame;
@@ -550,67 +654,21 @@ function bayesian_arm_contrasts(
     mean_in = Matrix{Float64}(undef, M, S)
     gh_x, gh_w = _standard_normal_gh(15)
 
-    @inbounds for j in 1:M
-        η1 = X1_arms[j] * beta1_draws
+    σ2_b2_draws = collect(Float64, d2.σ2_b_draws)
+    σ2_eps_draws = is_lognormal ? collect(Float64, d2.σ2_eps_draws) : Float64[]
+    log_disp_draws = (!is_lognormal && fit.family === :nb2) ? collect(Float64, d2.log_disp_draws) : Float64[]
+    beta2_draws = Matrix{Float64}(d2.beta_draws)
+
+    for j in 1:M
+        η1 = Matrix{Float64}(X1_arms[j] * beta1_draws)
         η2 = off_res.mode === :zero ?
-            X2_arms[j] * d2.beta_draws :
-            X2_arms[j] * d2.beta_draws .+ off_res.values
-        for s in 1:S
-            sb1 = marginalize_random_effects ? sqrt(max(0.0, σ2_b1_draws[s])) : 0.0
-            sb2 = marginalize_random_effects ? sqrt(max(0.0, d2.σ2_b_draws[s])) : 0.0
-            s_eps = is_lognormal ? sqrt(max(0.0, d2.σ2_eps_draws[s])) : 0.0
-            θs = (!is_lognormal && fit.family === :nb2) ? exp(d2.log_disp_draws[s]) : 1.0
-            acc_pr = 0.0
-            acc_in = 0.0
-            acc_ov = 0.0
-            for i in 1:n_target
-                wi = w[i]
-                p_i = if sb1 > 0.0
-                    acc = 0.0
-                    for q in eachindex(gh_x)
-                        acc += gh_w[q] * _cl_logistic(η1[i, s] + sb1 * gh_x[q])
-                    end
-                    acc
-                else
-                    _cl_logistic(η1[i, s])
-                end
-                μ_pos_i = if is_lognormal
-                    exp(clamp(η2[i, s] + 0.5 * (s_eps^2 + sb2^2), -20.0, 20.0))
-                elseif fit.family === :poisson
-                    if sb2 > 0.0
-                        acc = 0.0
-                        for q in eachindex(gh_x)
-                            μq = exp(clamp(η2[i, s] + sb2 * gh_x[q], -20.0, 20.0))
-                            acc += gh_w[q] * (μq / max(1.0 - exp(-μq), 1e-12))
-                        end
-                        acc
-                    else
-                        μq = exp(clamp(η2[i, s], -20.0, 20.0))
-                        μq / max(1.0 - exp(-μq), 1e-12)
-                    end
-                else
-                    if sb2 > 0.0
-                        acc = 0.0
-                        for q in eachindex(gh_x)
-                            μq = exp(clamp(η2[i, s] + sb2 * gh_x[q], -20.0, 20.0))
-                            p0 = (θs / (θs + μq))^θs
-                            acc += gh_w[q] * (μq / max(1.0 - p0, 1e-12))
-                        end
-                        acc
-                    else
-                        μq = exp(clamp(η2[i, s], -20.0, 20.0))
-                        p0 = (θs / (θs + μq))^θs
-                        μq / max(1.0 - p0, 1e-12)
-                    end
-                end
-                acc_pr += wi * p_i
-                acc_in += wi * μ_pos_i
-                acc_ov += wi * (p_i * μ_pos_i)
-            end
-            mean_pr[j, s] = acc_pr
-            mean_in[j, s] = acc_in
-            mean_ov[j, s] = acc_ov
-        end
+            Matrix{Float64}(X2_arms[j] * beta2_draws) :
+            Matrix{Float64}(X2_arms[j] * beta2_draws .+ off_res.values)
+        _hurdle_arm_means_kernel!(
+            mean_pr, mean_in, mean_ov, j, η1, η2, w,
+            σ2_b1_draws, σ2_b2_draws, σ2_eps_draws, log_disp_draws,
+            gh_x, gh_w, fit.family, marginalize_random_effects,
+        )
     end
 
     c_ov = Matrix{Float64}(undef, C, S)

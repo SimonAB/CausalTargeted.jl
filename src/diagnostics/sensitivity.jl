@@ -103,10 +103,11 @@ function partial_r2_calibration(
         adjusted_est = NaN, bias = NaN, rel_bias = NaN,
         r2_du = Float64(r2_du), r2_yu = Float64(r2_yu), df = eff_df,
     )
-    # BF = sqrt(r2_yu * r2_du / ((1-r2_yu)*(1-r2_du))) * se * sqrt(df)
+    # Cinelli & Hazlett (2020) Theorem 1 / eq. (15):
+    # |bias| = sqrt(r2_yu * r2_du / (1 - r2_du)) * se * sqrt(df)
     r_d = clamp(Float64(r2_du), 0.0, 0.999)
     r_y = clamp(Float64(r2_yu), 0.0, 0.999)
-    bf = sqrt((r_y * r_d) / ((1 - r_y) * (1 - r_d) + 1e-15))
+    bf = sqrt((r_y * r_d) / (1.0 - r_d))
     bias = sign(e) * bf * s * sqrt(eff_df)
     adj = e - bias
     return (
