@@ -242,7 +242,7 @@ end
     bayesian_policy_contrast(fit::BayesianClusterHurdleFit, target, policy;
         deltas, n_draws=2000, rng=Random.default_rng(), level=0.95,
         mc_level=0.95, weighting=:individual, cluster=fit.cluster,
-        correction=:none, marginalize_random_effects=true, offset=nothing)
+        correction=:none, psis_backend=:builtin, marginalize_random_effects=true, offset=nothing)
 
 Joint marginal `:policy_vs_observed` contrasts from a fitted two-part
 hierarchical hurdle model, returning `overall` (combined expected outcome
@@ -260,7 +260,7 @@ keeping binary presence un-offset.
 function bayesian_policy_contrast(fit::BayesianClusterHurdleFit, target::AbstractDataFrame, policy;
         deltas, n_draws::Integer = 2000, rng::AbstractRNG = Random.default_rng(),
         level::Real = 0.95, mc_level::Real = 0.95, weighting::Symbol = :individual,
-        cluster::Union{Nothing, Symbol} = fit.cluster, correction::Symbol = :none,
+        cluster::Union{Nothing, Symbol} = fit.cluster, correction::Symbol = :none, psis_backend::Symbol = :builtin,
         marginalize_random_effects::Bool = true,
         offset::Union{Nothing, Real, Symbol, AbstractVector{<:Real}} = nothing)
     pf, inf = fit.presence_fit, fit.intensity_fit
@@ -335,8 +335,8 @@ function bayesian_policy_contrast(fit::BayesianClusterHurdleFit, target::Abstrac
             end
             log_ratios[s] = (lp1 - d1.log_q[s]) + (lp2 - d2.log_q[s])
         end
-        pr = _psis_weighted_summary(all_draws, log_ratios; level = Float64(level))
-        psis_diagnostics = (; passed = pr.passed, failures = pr.failures,
+        pr = _psis_weighted_summary(all_draws, log_ratios; level = Float64(level), psis_backend)
+        psis_diagnostics = (; pr.provenance..., passed = pr.passed, failures = pr.failures,
             khat = pr.khat, ess = pr.ess, max_mcse_to_sd = pr.max_mcse_to_sd)
         ov = _slice_hurdle_part(pr.mean, pr.sd, pr.lower, pr.upper, pr.mcse, pr.covariance, 1:m)
         ps = _slice_hurdle_part(pr.mean, pr.sd, pr.lower, pr.upper, pr.mcse, pr.covariance, (m + 1):(2 * m))
@@ -384,6 +384,7 @@ function posterior_predictive(fit::BayesianClusterHurdleFit, data::AbstractDataF
         n_draws::Int = 200,
         offset::Union{Nothing, Real, Symbol, AbstractVector{<:Real}} = nothing,
         rng::AbstractRNG = Random.default_rng())
+    fit.status === :converged || throw(ArgumentError("posterior prediction requires a converged fit (got $(fit.status))"))
     n_draws >= 1 || throw(ArgumentError("n_draws must be positive"))
     pf, inf = fit.presence_fit, fit.intensity_fit
     frame = _bayesian_predictor_frame(data, pf.treatment, pf.covariates)
@@ -461,20 +462,6 @@ function _arm_design_matrix(fit, target::AbstractDataFrame, arm_val)
         Matrix{Float64}(fit.basis(enc))
 end
 
-"""
-    bayesian_arm_contrasts(fit::BayesianClusterHurdleFit, target::AbstractDataFrame;
-        reference, arms=nothing, n_draws=2000, rng=Random.default_rng(),
-        level=0.95, weighting=:individual, cluster=fit.cluster,
-        marginalize_random_effects=true, offset=nothing) -> NamedTuple
-
-Joint multi-arm marginal contrasts (`arm - reference`) evaluated on shared
-posterior draws from a single multi-arm [`BayesianClusterHurdleFit`](@ref).
-
-Accepts categorical (`String`, `Symbol`, `CategoricalValue`) or numeric
-treatment columns in `fit`. Returns `arms`, `reference`, `contrast_labels`,
-`arm_means`, `overall`, `presence`, `intensity` (each with `mean`, `sd`,
-`lower`, `upper`, `mcse`, `covariance`), `draws`, and `metadata`.
-"""
 function _hurdle_arm_means_kernel!(
     mean_pr::Matrix{Float64},
     mean_in::Matrix{Float64},
@@ -579,6 +566,20 @@ function _hurdle_arm_means_kernel!(
     return nothing
 end
 
+"""
+    bayesian_arm_contrasts(fit::BayesianClusterHurdleFit, target::AbstractDataFrame;
+        reference, arms=nothing, pairwise=false, contrasts=nothing, n_draws=2000, rng=Random.default_rng(),
+        level=0.95, weighting=:individual, cluster=fit.cluster,
+        marginalize_random_effects=true, offset=nothing) -> NamedTuple
+
+Joint multi-arm marginal contrasts (`arm - reference`) evaluated on shared
+posterior draws from a single multi-arm [`BayesianClusterHurdleFit`](@ref).
+
+Accepts categorical (`String`, `Symbol`, `CategoricalValue`) or numeric
+treatment columns in `fit`. Returns `arms`, `reference`, `contrast_labels`,
+`arm_means`, `overall`, `presence`, `intensity` (each with `mean`, `sd`,
+`lower`, `upper`, `mcse`, `covariance`), `draws`, and `metadata`.
+"""
 function bayesian_arm_contrasts(
     fit::BayesianClusterHurdleFit,
     target::AbstractDataFrame;
@@ -594,6 +595,7 @@ function bayesian_arm_contrasts(
     marginalize_random_effects::Bool = true,
     offset::Union{Nothing, Real, Symbol, AbstractVector{<:Real}} = nothing,
 )
+    fit.status === :converged || throw(ArgumentError("arm contrasts require a converged hurdle fit (got $(fit.status))"))
     n_draws >= 10 || throw(ArgumentError("n_draws must be >= 10; got $n_draws"))
     0.0 < level < 1.0 || throw(ArgumentError("level must be in (0, 1); got $level"))
     pf, inf = fit.presence_fit, fit.intensity_fit

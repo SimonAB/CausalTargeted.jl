@@ -6,7 +6,7 @@
     BayesianClusterHazardFit
 
 Hierarchical Bayesian cluster discrete-time / interval-censored hazard fit with
-`(1 | cluster)` random intercepts, obtained by exact Gauss–Hermite marginal
+`(1 | cluster)` random intercepts, obtained by numerical Gauss–Hermite marginal
 integration over cluster random effects and Laplace approximation over global
 parameters ``(\\beta, \\log \\sigma_b)``.
 """
@@ -35,6 +35,13 @@ end
     else
         return clamp(_cl_logistic(η), 1e-12, 1.0 - 1e-12)
     end
+end
+
+# Conditional survival for a constant hazard. Integrate over sites only
+# after multiplying interval survival probabilities.
+@inline function _interval_survival(η::Float64, t::Float64, link::Symbol)
+    log_surv = link === :logit ? _cl_log_logistic(-η) : -exp(clamp(η, -30.0, 30.0))
+    return exp(t * log_surv)
 end
 
 function _build_simple_arm_design(
@@ -119,6 +126,8 @@ function _laplace_map_newton(
     maxiter::Int = 100,
     tol::Float64 = 1e-6,
 )
+    maxiter > 0 && isfinite(tol) && tol > 0 ||
+        throw(ArgumentError("maxiter and tol must be positive and finite"))
     x = copy(x0)
     d = length(x)
     converged = false
@@ -185,22 +194,22 @@ function _laplace_map_newton(
     end
     fx, g, H = _central_grad_hess(neglogpost, x)
     Hs = Symmetric(0.5 .* (H .+ H'))
-    eig = eigen(Hs)
-    min_ev = minimum(eig.values)
-    cov_mat = if all(isfinite, H) && min_ev > 1e-8
-        Matrix(Symmetric(inv(Hs)))
-    else
-        H_pd = Matrix(Hs) + (1e-4 - min(min_ev, 0.0)) * Matrix{Float64}(I, d, d)
-        Matrix(Symmetric(inv(Symmetric(H_pd))))
-    end
-    return (; mode = x, covariance = cov_mat, converged = converged, neglogpost = fx, grad_norm = maximum(abs, g))
+    # A shifted Hessian can guide the search, but cannot justify posterior intervals.
+    grad_norm = maximum(abs, g)
+    λ = all(isfinite, H) ? eigvals(Hs) : [NaN]
+    min_ev, max_ev = extrema(λ)
+    curvature_ok = min_ev > max(1e-8, eps(Float64) * max_ev * d)
+    converged &= isfinite(fx) && curvature_ok && grad_norm <= max(10tol, sqrt(eps(Float64)))
+    covariance = converged ? Matrix(inv(cholesky(Hs))) : fill(NaN, d, d)
+    return (; mode = x, covariance, converged, neglogpost = fx, grad_norm,
+        hessian_min = min_ev, hessian_condition = curvature_ok ? max_ev / min_ev : Inf)
 end
 
 """
     fit_bayesian_cluster_hazard(data, event_col, treatment, covariates = Symbol[];
         cluster, elapsed_col = nothing, link = :cloglog,
         prior_sd = 2.5, cluster_sd_prior = 1.0,
-        maxiter = 100, tol = 1e-6) -> BayesianClusterHazardFit
+        maxiter = 100, tol = 1e-6, quadrature_order = 15) -> BayesianClusterHazardFit
 
 Fit a hierarchical Bayesian cluster discrete-time / interval-censored hazard
 model with `(1 | cluster)` random intercepts on regular or irregular-capture
@@ -218,10 +227,15 @@ function fit_bayesian_cluster_hazard(
     link::Symbol = :cloglog,
     prior_sd::Real = 2.5,
     cluster_sd_prior::Real = 1.0,
+    quadrature_order::Int = 15,
     maxiter::Integer = 100,
     tol::Real = 1e-6,
 )
     link in (:cloglog, :logit) || throw(ArgumentError("link must be :cloglog or :logit; got :$link"))
+    link === :logit && elapsed_col !== nothing &&
+        throw(ArgumentError("logit models use equal discrete intervals. Use :cloglog for an elapsed-time offset"))
+    all(x -> isfinite(x) && x > 0, (prior_sd, cluster_sd_prior)) ||
+        throw(ArgumentError("prior scales must be positive and finite"))
     covs = collect(Symbol, covariates)
     req = vcat([event_col, treatment, cluster], covs)
     elapsed_col !== nothing && push!(req, elapsed_col)
@@ -245,15 +259,16 @@ function fit_bayesian_cluster_hazard(
     end
 
     obs_levels = sort(unique(collect(df[!, treatment])); by = string)
-    X, x_names, _ = _build_simple_arm_design(df, treatment, covs, obs_levels)
+    length(obs_levels) >= 2 || throw(ArgumentError("at least two treatment arms are required"))
+    X, x_names, is_cat = _build_simple_arm_design(df, treatment, covs, obs_levels)
+    all(isfinite, X) || throw(ArgumentError("hazard predictors must be finite"))
     p = size(X, 2)
 
-    clusters = df[!, cluster]
-    uniq_cl = unique(clusters)
-    K = length(uniq_cl)
-    cl_rows = [findall(==(c), clusters) for c in uniq_cl]
-    gh_x, gh_w = _standard_normal_gh(15)
-    log_gh_w = log.(gh_w)
+    _, _, cl_rows = _cluster_rows(df[!, cluster])
+    K = length(cl_rows)
+    gh_x, gh_w, log_gh_w = _standard_normal_gh(quadrature_order)
+    η = Vector{Float64}(undef, n)
+    lqs = similar(gh_x)
 
     inv_pvar = 1.0 / (Float64(prior_sd)^2)
     inv_svar = 1.0 / (Float64(cluster_sd_prior)^2)
@@ -262,12 +277,12 @@ function fit_bayesian_cluster_hazard(
         β = view(θ, 1:p)
         log_σb = clamp(θ[p + 1], -8.0, 4.0)
         σb = exp(log_σb)
-        η = X * β .+ log_dt
+        mul!(η, X, β)
+        η .+= log_dt
         ll = 0.0
         @inbounds for g in 1:K
             rows_g = cl_rows[g]
             max_lq = -Inf
-            lqs = Vector{Float64}(undef, length(gh_x))
             for q in eachindex(gh_x)
                 b = σb * gh_x[q]
                 acc = log_gh_w[q]
@@ -309,7 +324,8 @@ function fit_bayesian_cluster_hazard(
         obs_levels,
         status,
         (; n_obs = n, n_clusters = K, n_events = Int(sum(y)),
-           grad_norm = opt.grad_norm, link = link),
+           grad_norm = opt.grad_norm, link, quadrature_order, categorical = is_cat,
+           hessian_min = opt.hessian_min, hessian_condition = opt.hessian_condition),
     )
 end
 
@@ -321,6 +337,9 @@ end
 Evaluate marginal survival probabilities ``S_a(t)`` over a time grid `times`
 under each arm and return cross-arm survival contrasts ``S_a(t) - S_{\\text{ref}}(t)``
 with credible intervals and directional posterior probabilities.
+For logit fits, times count whole equal intervals and covariates remain constant
+over those intervals. For complementary log-log fits, times use the same unit
+as the elapsed-time offset. A site effect is shared over the survival horizon.
 """
 function bayesian_hazard_survival_contrast(
     fit::BayesianClusterHazardFit,
@@ -333,7 +352,11 @@ function bayesian_hazard_survival_contrast(
     rng::AbstractRNG = Random.default_rng(),
     marginalize_random_effects::Bool = true,
 )
+    fit.status === :converged || throw(ArgumentError("survival contrasts require a converged hazard fit"))
+    nrow(target) > 0 || throw(ArgumentError("target must contain at least one row"))
     t_grid = Float64.(collect(times))
+    fit.link === :logit && !all(isinteger, t_grid) &&
+        throw(ArgumentError("logit survival requires whole numbers of intervals"))
     !isempty(t_grid) && all(t -> isfinite(t) && t >= 0.0, t_grid) ||
         throw(ArgumentError("times must be non-empty, finite, and >= 0"))
     S = Int(n_draws)
@@ -341,37 +364,48 @@ function bayesian_hazard_survival_contrast(
     lvl = Float64(level)
     0.0 < lvl < 1.0 || throw(ArgumentError("level must be in (0, 1)"))
 
-    arm_list = arms === nothing ?
-        [a for a in fit.treatment_levels if string(a) != string(reference)] :
-        collect(arms)
-    !isempty(arm_list) || throw(ArgumentError("at least one non-reference arm is required"))
-    all_arms = vcat([reference], [a for a in arm_list if string(a) != string(reference)])
-    M = length(all_arms)
+    # Resolve to fitted levels before constructing columns. An unknown label
+    # would otherwise silently get all zeros, the coding for the reference.
+    function resolve_arm(a)
+        i = findfirst(x -> isequal(a, x), fit.treatment_levels)
+        i === nothing && (i = findfirst(x -> string(x) == string(a), fit.treatment_levels))
+        i === nothing && throw(ArgumentError("unknown treatment arm $a"))
+        return fit.treatment_levels[i]
+    end
+    reference = resolve_arm(reference)
+    arm_list = arms === nothing ? [a for a in fit.treatment_levels if !isequal(a, reference)] :
+        [resolve_arm(a) for a in arms]
+    all_arms = [reference; arm_list]
+    !isempty(arm_list) && allunique(string.(all_arms)) ||
+        throw(ArgumentError("specify distinct non-reference treatment arms"))
     T = length(t_grid)
     p = length(fit.beta_mean)
-
-    # Build arm design matrices
-    X_arms = Vector{Matrix{Float64}}(undef, M)
-    for (j, a) in enumerate(all_arms)
-        df_a = copy(target)
-        df_a[!, fit.treatment] = fill(a, nrow(df_a))
-        X_a, _, _ = _build_simple_arm_design(df_a, fit.treatment, fit.covariates, fit.treatment_levels)
-        X_arms[j] = X_a
+    n_t = nrow(target)
+    X = ones(n_t, p)
+    for (k, c) in enumerate(fit.covariates)
+        X[:, p - length(fit.covariates) + k] .= target[!, c]
     end
+    all(isfinite, X) || throw(ArgumentError("target predictors must be finite"))
+    η = Vector{Float64}(undef, n_t)
 
     L_post = cholesky(Symmetric(fit.posterior_covariance)).L
     θ_draws = fit.posterior_mean .+ L_post * randn(rng, p + 1, S)
-    gh_x, gh_w = _standard_normal_gh(15)
+    gh_x, gh_w = _standard_normal_gh(fit.metadata.quadrature_order)
 
     surv_draws = Dict{Symbol, Matrix{Float64}}()
-    for (j, a) in enumerate(all_arms)
+    for a in all_arms
         mat = Matrix{Float64}(undef, T, S)
-        Xa = X_arms[j]
-        n_t = size(Xa, 1)
+        if fit.metadata.categorical
+            for j in 2:length(fit.treatment_levels)
+                X[:, j] .= isequal(a, fit.treatment_levels[j])
+            end
+        else
+            X[:, 2] .= Float64(a)
+        end
         for s in 1:S
             βs = view(θ_draws, 1:p, s)
             σb = marginalize_random_effects ? exp(clamp(θ_draws[p + 1, s], -8.0, 4.0)) : 0.0
-            η = Xa * βs
+            mul!(η, X, βs)
             for (ti, tval) in enumerate(t_grid)
                 if tval == 0.0
                     mat[ti, s] = 1.0
@@ -382,13 +416,11 @@ function bayesian_hazard_survival_contrast(
                     if σb > 0.0
                         acc_q = 0.0
                         for q in eachindex(gh_x)
-                            h_q = exp(clamp(η[i] + σb * gh_x[q], -25.0, 25.0))
-                            acc_q += gh_w[q] * exp(-h_q * tval)
+                            acc_q += gh_w[q] * _interval_survival(η[i] + σb * gh_x[q], tval, fit.link)
                         end
                         acc_i += acc_q
                     else
-                        h_i = exp(clamp(η[i], -25.0, 25.0))
-                        acc_i += exp(-h_i * tval)
+                        acc_i += _interval_survival(η[i], tval, fit.link)
                     end
                 end
                 mat[ti, s] = acc_i / n_t
@@ -488,10 +520,13 @@ function fit_bayesian_saturating_rebound(
     M = length(arms)
     arm_idx = [findfirst(x -> string(x) == string(df[i, treatment]), arms) for i in 1:n]
 
-    clusters = df[!, cluster]
-    uniq_cl = unique(clusters)
-    K_cl = length(uniq_cl)
-    cl_rows = [findall(==(c), clusters) for c in uniq_cl]
+    all(isfinite, y) && any(>(0), t) || throw(ArgumentError("finite outcomes and a positive time are required"))
+    isfinite(prior_sd) && prior_sd > 0 || throw(ArgumentError("prior_sd must be finite and positive"))
+    _, _, cl_rows = _cluster_rows(df[!, cluster])
+    K_cl = length(cl_rows)
+    r = Vector{Float64}(undef, n)
+    plateaux = Vector{Float64}(undef, M)
+    rates = similar(plateaux)
     inv_pvar = 1.0 / (Float64(prior_sd)^2)
 
     # θ = [log_K_1..M, log_k_1..M, log_σb, log_σeps]
@@ -502,12 +537,13 @@ function fit_bayesian_saturating_rebound(
         log_σe = clamp(θ[2M + 2], -8.0, 5.0)
         σb2 = exp(2.0 * log_σb)
         σe2 = exp(2.0 * log_σe)
-        r = Vector{Float64}(undef, n)
+        @inbounds for a in 1:M
+            plateaux[a] = exp(clamp(logK[a], -15.0, 15.0))
+            rates[a] = exp(clamp(logk[a], -15.0, 10.0))
+        end
         @inbounds for i in 1:n
             a = arm_idx[i]
-            Ka = exp(clamp(logK[a], -15.0, 15.0))
-            ka = exp(clamp(logk[a], -15.0, 10.0))
-            r[i] = y[i] - Ka * (-expm1(-ka * t[i]))
+            r[i] = y[i] - plateaux[a] * (-expm1(-rates[a] * t[i]))
         end
         # Exact Gaussian cluster marginal log-likelihood via Woodbury identity
         ll = 0.0
@@ -548,7 +584,8 @@ function fit_bayesian_saturating_rebound(
         K_mode, rate_mode, half_time_mode,
         exp(opt.mode[2M + 1]), exp(opt.mode[2M + 2]),
         status,
-        (; n_obs = n, n_clusters = K_cl, grad_norm = opt.grad_norm),
+        (; n_obs = n, n_clusters = K_cl, grad_norm = opt.grad_norm,
+           hessian_min = opt.hessian_min, hessian_condition = opt.hessian_condition),
     )
 end
 
@@ -570,6 +607,8 @@ function bayesian_rebound_contrasts(
     level::Real = 0.95,
     rng::AbstractRNG = Random.default_rng(),
 )
+    fit.status === :converged || throw(ArgumentError("rebound contrasts require a converged fit"))
+    n_draws >= 10 && 0 < level < 1 || throw(ArgumentError("require n_draws ≥ 10 and 0 < level < 1"))
     t_grid = Float64.(collect(times))
     !isempty(t_grid) && all(v -> isfinite(v) && v >= 0.0, t_grid) ||
         throw(ArgumentError("times must be non-empty, finite, and >= 0"))
@@ -582,6 +621,9 @@ function bayesian_rebound_contrasts(
         [a for a in fit.arms if string(a) != string(reference)] :
         collect(arms)
 
+    !isempty(arm_list) && allunique(string.([reference; arm_list])) &&
+        all(in(string.(fit.arms)), string.(arm_list)) ||
+        throw(ArgumentError("specify distinct non-reference arms from the fitted treatment levels"))
     L_post = cholesky(Symmetric(fit.posterior_covariance)).L
     θ_draws = fit.posterior_mean .+ L_post * randn(rng, length(fit.posterior_mean), S)
     T = length(t_grid)

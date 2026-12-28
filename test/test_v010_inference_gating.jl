@@ -241,6 +241,12 @@ const CT = CausalTargeted
         @test isnan(only(fit_empty.ci_upper))
         @test fit_empty.diagnostics.empty_numerator === true
         @test fit_empty.diagnostics.inference_status === :empty_numerator
+        for mode in (:covariance, :influence)
+            u = CT.CausalDynamics.joint_uncertainty(fit_empty; retain = mode)
+            @test u.status === :unavailable
+            @test u.covariance === nothing
+            @test u.metadata.diagnostics.inference_status === :empty_numerator
+        end
 
         # 2. Linear Wald CI crossing [0, 1] -> boundary_warning + logit-scale CI
         df_cross = DataFrame(
@@ -320,6 +326,27 @@ const CT = CausalTargeted
         @test fit_cl.covariance ≈ (S_c' * S_c) / n_ppi^2 atol = 1e-12
         @test fit_cl.se ≈ sqrt.(diag(fit_cl.covariance)) atol = 1e-12
         @test fit_cl.se[1] > fit_unit.se[1]
+        for fit in (fit_unit, fit_cl, run_longitudinal_ppi(df_cl, spec_cl;
+                         method = :va_ppi_f, cluster = :cl, correction = :df))
+            for mode in (:covariance, :influence)
+                u = CT.CausalDynamics.joint_uncertainty(fit; retain = mode)
+                @test u.covariance ≈ fit.covariance
+                @test u.metadata.context.unit === (fit === fit_unit ? :subject : :cluster)
+                if mode === :influence && fit !== fit_unit
+                    @test u.ids == unique(cl_ppi)
+                end
+            end
+        end
+        # An uncentred sandwich retains the mean term even after a correction
+        # leaves a non-zero average influence.
+        shifted = deepcopy(fit_cl)
+        shifted.ic[:, 1] .+= 0.1
+        sums = copy(S_c)
+        sums[:, 1] .+= 0.1 * m_ppi
+        shifted.covariance .= sums' * sums / n_ppi^2
+        shifted.se .= sqrt.(diag(shifted.covariance))
+        u = CT.CausalDynamics.joint_uncertainty(shifted; retain = :influence)
+        @test u.covariance ≈ shifted.covariance
 
         # 5. LogisticObservation with missing time-varying history covariates (including shared missingness)
         n_obs_test = 160

@@ -95,6 +95,24 @@ for everyone. [Hudgens & Halloran (2008)](https://doi.org/10.1198/01621450800000
 define the contrasts, and [Liu, Hudgens & Becker-Dreps (2016)](https://doi.org/10.1093/biomet/asw047)
 develop stabilised weighting and variance estimation.
 
+With `allocation = :targeted`, members can have different treatment
+probabilities even when the cluster mean is constant. For example, with
+two distinct scores, `target_strength = 100`, a policy mean of 0.01 and
+`clip = 0.001`, the probabilities are 0.001 and 0.019. The calculation
+solves for the mean after clipping. For a requested mean below twice
+`clip`, the lower bound falls to half that mean. The complementary rule
+applies near one. Constant scores and zero strength both recover a uniform
+policy.
+
+To estimate a direct
+effect, set each member’s treatment in turn and average over their peers’
+assignments. The numerator of the weight then contains only the peers’
+policy probabilities. The denominator still includes the probability of
+the observed assignment to the whole cluster. The overall effect uses
+everyone’s policy probabilities. Under blocking, joint inference centres
+all effect scores within the same blocks and uses each block’s sample
+covariance weighted by its squared share of clusters.
+
 The implementation uses equal-weight clusters, a pooled logistic product
 model for the observed joint assignments, and a cluster-level sandwich
 with a Student reference distribution. It requires independent clusters,

@@ -177,31 +177,43 @@ function _solve_targeted_probs(
 )::Vector{Float64}
     n = length(scores)
     n == 0 && return Float64[]
-    s_std = length(scores) > 1 ? std(scores) : 0.0
-    if !isfinite(s_std) || s_std <= 1e-12 || strength == 0.0
-        return fill(clamp(alpha, clip, 1.0 - clip), n)
+    all(isfinite, scores) || throw(ArgumentError("target scores must be finite"))
+    s_std = n > 1 ? std(scores) : 0.0
+    if s_std <= 1e-12 || strength == 0.0
+        return fill(alpha, n)
     end
-    z = (scores .- mean(scores)) ./ s_std
-    # Bisection for gamma such that mean(logistic(gamma + strength * z)) == alpha
-    lo, hi = -30.0, 30.0
+    isfinite(s_std) || throw(ArgumentError("target score dispersion exceeds Float64 range"))
+    offsets = strength .* ((scores .- mean(scores)) ./ s_std)
+    all(isfinite, offsets) || throw(ArgumentError("target log odds exceed Float64 range"))
+
+    # Solve for the mean of the probabilities actually used in the weights.
+    # Keep the requested mean feasible even outside the propensity clip.
+    floor_p = min(clip, alpha / 2, (1 - alpha) / 2)
+    ceiling_p = min(1 - floor_p, prevfloat(1.0))
+    floor_p > 0 || return fill(alpha, n)
+    # The highest ranked members saturate first. At the lower limit at most
+    # rank - 1 can exceed the floor, and at the upper limit at least rank
+    # attain the ceiling.
+    # Re-centre on a member near the transition to avoid cancellation when
+    # a large tilt is balanced by an equally large intercept.
+    rank = clamp(ceil(Int, n * (alpha - floor_p) / (ceiling_p - floor_p)), 1, n)
+    pivot = partialsort(copy(offsets), rank; rev = true)
+    offsets .-= pivot
+    lo = log(floor_p) - log1p(-floor_p)
+    hi = log(ceiling_p) - log1p(-ceiling_p)
+    probs = similar(offsets)
     for _ in 1:80
-        mid = 0.5 * (lo + hi)
-        m = 0.0
-        @inbounds for i in 1:n
-            m += 1.0 / (1.0 + exp(-(mid + strength * z[i])))
+        mid = (lo + hi) / 2
+        @inbounds for i in eachindex(probs)
+            probs[i] = clamp(_expit_stable(mid + offsets[i]), floor_p, ceiling_p)
         end
-        m /= n
-        if m < alpha
+        achieved = mean(probs)
+        abs(achieved - alpha) <= 8 * eps(alpha) && return probs
+        if achieved < alpha
             lo = mid
         else
             hi = mid
         end
-    end
-    gamma = 0.5 * (lo + hi)
-    probs = Vector{Float64}(undef, n)
-    @inbounds for i in 1:n
-        p_i = 1.0 / (1.0 + exp(-(gamma + strength * z[i])))
-        probs[i] = clamp(p_i, clip, 1.0 - clip)
     end
     return probs
 end
@@ -271,6 +283,12 @@ probabilities ``(\\alpha_0, \\alpha_1)`` (Hudgens & Halloran 2008, *JASA*,
 doi:10.1198/016214508000000292; Tchetgen Tchetgen & VanderWeele 2012, *Stat.
 Methods Med. Res.*, doi:10.1177/0962280210386779).
 
+The targeted policy sets the mean assignment probability in each cluster
+after clipping. Its lower bound is the smallest of `clip`, half the requested
+probability and half its complement. The upper bound is one minus that lower
+bound. With constant scores or zero strength everyone receives the requested
+probability.
+
 When `blocks` is supplied (a column name or vector constant within each cluster),
 cluster-level variance is stratified by block (demeaning cluster influence curves
 within each block and using ``t_{K - B}`` critical values).
@@ -278,6 +296,9 @@ within each block and using ``t_{K - B}`` critical values).
 Individual treatment propensity ``\\hat{e}_{ki} = \\widehat{\\Pr}(A_{ki} = 1 \\mid X_{ki})``
 is fitted by pooled logistic regression when `covariates` is non-empty (or the
 sample treatment rate otherwise), clipped to ``[\\text{clip}, 1 - \\text{clip}]``.
+For each arm-specific mean, divide the joint policy weight by the probability
+that the policy assigns the index member their observed treatment. This leaves
+only peers in the numerator. Overall means use the full assignment vector.
 Cluster-level assignment likelihood ratios
 ``\\pi(A_k; \\alpha) / \\hat{f}(A_k \\mid X_k)`` are evaluated in log-space for
 numerical stability, and potential outcome means ``\\hat{\\mu}(a, \\alpha)`` and
@@ -444,11 +465,16 @@ function run_partial_interference(
     I_theta = transpose(X) * ((e_raw .* (1.0 .- e_raw)) .* X) / K
 
     log_weights = Matrix{Float64}(undef, K, 2)
-    untreated_fraction = Vector{Float64}(undef, K)
-    treated_fraction = Vector{Float64}(undef, K)
-    marginal_fraction = Vector{Float64}(undef, K)
-    untreated_outcome = Vector{Float64}(undef, K)
-    treated_outcome = Vector{Float64}(undef, K)
+    # Each policy has two own-treatment arms and one full-policy mean.
+    fractions = zeros(K, 2, 2)
+    outcomes = zeros(K, 2, 2)
+    marginal_fraction = zeros(K)
+    marginal_outcome = zeros(K)
+    # A policy-specific constant cancels from each arm ratio and its score.
+    # Reserve half the floating-point exponent range for multiplying by
+    # outcomes when the requested treatment probability is extremely small.
+    log_limit = log(floatmax(Float64)) / 2
+    arm_log_scale = (min(0.0, log(alpha0) + log_limit), min(0.0, log(alpha1) + log_limit))
 
     log_a0 = log(alpha0)
     log_1ma0 = log1p(-alpha0)
@@ -496,10 +522,6 @@ function run_partial_interference(
 
         ell_a0 = 0.0
         ell_a1 = 0.0
-        sum_y_a0 = 0.0
-        sum_y_a1 = 0.0
-        sum_w_a0 = 0.0
-        sum_w_a1 = 0.0
         for (pos, i) in enumerate(rows)
             ai = a[i]
             ei = e_hat[i]
@@ -512,14 +534,23 @@ function run_partial_interference(
             if ai == 1.0
                 ell_a0 += la0 - log(ei)
                 ell_a1 += la1 - log(ei)
-                sum_w_a1 += wi
-                sum_y_a1 += wi * y[i]
+                own0, own1 = la0, la1
             else
                 ell_a0 += l1ma0 - log1p(-ei)
                 ell_a1 += l1ma1 - log1p(-ei)
-                sum_w_a0 += wi
-                sum_y_a0 += wi * y[i]
+                own0, own1 = l1ma0, l1ma1
             end
+            # The joint likelihood ratio contains the index member's policy
+            # probability. Remove it for fixed own treatment, keeping the full
+            # observed denominator (and therefore its score) for both arms.
+            arm = Int(ai) + 1
+            for (policy, log_own) in enumerate((own0, own1))
+                peer_weight = wi * inv_nk * exp(arm_log_scale[policy] - log_own)
+                fractions[k, arm, policy] += peer_weight
+                outcomes[k, arm, policy] += peer_weight * y[i]
+            end
+            marginal_fraction[k] += wi * inv_nk
+            marginal_outcome[k] += wi * inv_nk * y[i]
 
             resid_raw = ai - eraw_i
             unclipped = (clip < eraw_i < upper_clip)
@@ -533,11 +564,6 @@ function run_partial_interference(
         end
         log_weights[k, 1] = ell_a0
         log_weights[k, 2] = ell_a1
-        untreated_fraction[k] = sum_w_a0 * inv_nk
-        treated_fraction[k] = sum_w_a1 * inv_nk
-        marginal_fraction[k] = (sum_w_a0 + sum_w_a1) * inv_nk
-        untreated_outcome[k] = sum_y_a0 * inv_nk
-        treated_outcome[k] = sum_y_a1 * inv_nk
     end
 
     # Centre S in case fallback ridge or numerical rounding left tiny non-zero score sum
@@ -551,12 +577,17 @@ function run_partial_interference(
 
     log_w0 = view(log_weights, :, 1)
     log_w1 = view(log_weights, :, 2)
-    marginal_outcome = untreated_outcome .+ treated_outcome
-    # For a given arm the Bernoulli probability of own treatment also cancels.
-    mu_0_a0, phi_0_a0 = _hajek_cluster_mean_ic(log_w0, untreated_outcome, untreated_fraction, S, S_tilde, I_theta_inv, "μ(0, α0)")
-    mu_1_a0, phi_1_a0 = _hajek_cluster_mean_ic(log_w0, treated_outcome, treated_fraction, S, S_tilde, I_theta_inv, "μ(1, α0)")
-    mu_0_a1, phi_0_a1 = _hajek_cluster_mean_ic(log_w1, untreated_outcome, untreated_fraction, S, S_tilde, I_theta_inv, "μ(0, α1)")
-    mu_1_a1, phi_1_a1 = _hajek_cluster_mean_ic(log_w1, treated_outcome, treated_fraction, S, S_tilde, I_theta_inv, "μ(1, α1)")
+    function arm_mean(arm, policy)
+        return _hajek_cluster_mean_ic(
+            view(log_weights, :, policy), view(outcomes, :, arm, policy),
+            view(fractions, :, arm, policy), S, S_tilde, I_theta_inv,
+            "μ($(arm - 1), α$(policy - 1))",
+        )
+    end
+    mu_0_a0, phi_0_a0 = arm_mean(1, 1)
+    mu_1_a0, phi_1_a0 = arm_mean(2, 1)
+    mu_0_a1, phi_0_a1 = arm_mean(1, 2)
+    mu_1_a1, phi_1_a1 = arm_mean(2, 2)
     mu_a0, phi_a0 = _hajek_cluster_mean_ic(log_w0, marginal_outcome, marginal_fraction, S, S_tilde, I_theta_inv, "μ(α0)")
     mu_a1, phi_a1 = _hajek_cluster_mean_ic(log_w1, marginal_outcome, marginal_fraction, S, S_tilde, I_theta_inv, "μ(α1)")
 
@@ -615,6 +646,7 @@ function run_partial_interference(
             overall = oe_res.cluster_ic,
         ),
         K = K,
+        block_groups = block_groups,
         n_blocks = block_groups === nothing ? 0 : length(block_groups),
         n_obs = count(r_obs),
         n_rows = n_work,

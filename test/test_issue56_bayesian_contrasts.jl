@@ -26,6 +26,14 @@ using StableRNGs
     )
     fit_h = fit_bayesian_cluster_hurdle(df, :Y, :arm, [:W]; cluster = :cluster, prior = prior_h, family = :lognormal)
 
+    @testset "Failed hurdle fits do not supply intervals" begin
+        failed = fit_bayesian_cluster_hurdle(df, :Y, :arm, [:W]; cluster=:cluster,
+            prior=prior_h, family=:lognormal, maxiter=1)
+        @test !failed.converged
+        @test_throws ArgumentError bayesian_arm_contrasts(failed, df; reference="R", arms=["SS"])
+        @test_throws ArgumentError posterior_predictive(failed, df)
+    end
+
     @testset "bayesian_arm_contrasts pairwise & custom contrasts" begin
         pw = bayesian_arm_contrasts(fit_h, df; reference = "R", arms = ["SS", "SC"], pairwise = true, n_draws = 400, rng = StableRNG(5602))
         @test length(pw.contrast_labels) == 3

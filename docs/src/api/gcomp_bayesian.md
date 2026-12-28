@@ -56,7 +56,7 @@ with exact Schur-complement block algebra and exact affine prior
 reparameterisation, integrating over the cluster random-effect distribution when
 evaluating marginal policy contrasts. `correction = :psis` uses a built-in
 pure-Julia Vehtari et al. (2024) / Zhang–Stephens GPD PSIS smoother by default
-(loading `PSIS` optionally overrides the smoother via `CausalTargetedPSISExt`),
+(select `psis_backend=:psisjl` after loading `PSIS` to change the implementation),
 and withholds intervals and covariance if operational gates (`khat < 0.7`,
 `ess >= 400`, `mcse / sd <= 0.05`) fail rather than falling back to raw VI. See
 [Bayesian Gaussian & cluster](../bayesian.md) for the non-clustered conjugate

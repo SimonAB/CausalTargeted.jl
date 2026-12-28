@@ -8,7 +8,7 @@
 Joint bivariate hierarchical cluster model estimating coupled cross-outcome
 cluster random-intercept correlation ``\\rho_{\\text{cluster}}`` (and, for
 Gaussian+Gaussian, residual correlation ``\\rho_{\\text{resid}}``) after
-adjusting for covariates, via exact marginal likelihood over cluster random
+adjusting for covariates, via marginal likelihood over cluster random
 effects and Laplace posterior over global parameters.
 """
 struct BayesianBivariateClusterFit
@@ -39,7 +39,7 @@ end
     fit_bayesian_bivariate_cluster(data, outcome1, outcome2, covariates = Symbol[];
         cluster, family2 = :gaussian, prior_sd = 3.0,
         n_draws = 1000, level = 0.95, rng = Random.default_rng(),
-        maxiter = 150, tol = 1e-6) -> BayesianBivariateClusterFit
+        quadrature_order = 15, maxiter = 150, tol = 1e-6) -> BayesianBivariateClusterFit
 
 Fit a joint bivariate hierarchical cluster model for `(outcome1, outcome2)`
 with correlated cluster random intercepts ``(u_{g1}, u_{g2}) \\sim \\mathcal{N}(0, \\Sigma_g)``.
@@ -47,9 +47,10 @@ with correlated cluster random intercepts ``(u_{g1}, u_{g2}) \\sim \\mathcal{N}(
 - `family2 = :gaussian` (default): exact 2×2 Kronecker/Woodbury marginal
   likelihood estimating both ``\\rho_{\\text{cluster}}`` and ``\\rho_{\\text{resid}}``.
 - `family2 = :poisson`: Gaussian first outcome + Poisson-log second outcome with
-  correlated cluster random intercepts integrated via 2D Gauss–Hermite quadrature.
+  correlated cluster random intercepts integrated by conditioning on the Gaussian response and applying one-dimensional Gauss–Hermite quadrature.
 
-Returns posterior credible intervals and directional probabilities
+If the optimiser fails or the curvature check fails, numeric summaries are NaN
+and `metadata.intervals_available` is false. Otherwise returns approximate credible intervals and directional probabilities
 `prob_lt` (``P(\\rho < 0)``) and `prob_gt` (``P(\\rho > 0)``) in
 `fit.rho_cluster` (and `fit.rho_resid` when `family2 === :gaussian`).
 """
@@ -64,11 +65,14 @@ function fit_bayesian_bivariate_cluster(
     n_draws::Integer = 1000,
     level::Real = 0.95,
     rng::AbstractRNG = Random.default_rng(),
+    quadrature_order::Int = 15,
     maxiter::Integer = 150,
     tol::Real = 1e-6,
 )
     family2 in (:gaussian, :poisson) ||
         throw(ArgumentError("family2 must be :gaussian or :poisson; got :$family2"))
+    n_draws >= 10 && 0 < level < 1 || throw(ArgumentError("require n_draws ≥ 10 and 0 < level < 1"))
+    isfinite(prior_sd) && prior_sd > 0 || throw(ArgumentError("prior_sd must be finite and positive"))
     covs = collect(Symbol, covariates)
     req = vcat([outcome1, outcome2, cluster], covs)
     for c in req
@@ -81,8 +85,8 @@ function fit_bayesian_bivariate_cluster(
     y1 = Float64.(df[!, outcome1])
     y2 = Float64.(df[!, outcome2])
     if family2 === :poisson
-        all(v -> isfinite(v) && v >= 0.0, y2) ||
-            throw(ArgumentError("outcome2 :$outcome2 must be non-negative for family2 = :poisson"))
+        all(v -> isinteger(v) && v >= 0.0, y2) ||
+            throw(ArgumentError("outcome2 :$outcome2 must be non-negative integer counts for family2 = :poisson"))
     end
 
     p = 1 + length(covs)
@@ -92,11 +96,14 @@ function fit_bayesian_bivariate_cluster(
         X[:, k + 1] = Float64.(df[!, c])
     end
 
-    clusters = df[!, cluster]
-    uniq_cl = unique(clusters)
-    K = length(uniq_cl)
+    all(isfinite, X) && all(isfinite, y1) && all(isfinite, y2) ||
+        throw(ArgumentError("outcomes and predictors must be finite"))
+    _, _, cl_rows = _cluster_rows(df[!, cluster])
+    K = length(cl_rows)
     K >= 3 || throw(ArgumentError("need at least 3 clusters; got $K"))
-    cl_rows = [findall(==(c), clusters) for c in uniq_cl]
+    # These buffers belong to this fit and are reused over Hessian evaluations.
+    r1 = similar(y1)
+    r2 = similar(y2)
     inv_pvar = 1.0 / (Float64(prior_sd)^2)
 
     lvl = Float64(level)
@@ -105,7 +112,6 @@ function fit_bayesian_bivariate_cluster(
 
     if family2 === :gaussian
         # θ = [β1 (p), β2 (p), log_σb1, log_σb2, atanh_ρb, log_σe1, log_σe2, atanh_ρe]
-        d_tot = 2p + 6
         function neglogpost_gg(θ::Vector{Float64})
             β1 = view(θ, 1:p)
             β2 = view(θ, (p + 1):(2p))
@@ -116,8 +122,10 @@ function fit_bayesian_bivariate_cluster(
             se2 = exp(clamp(θ[2p + 5], -8.0, 5.0))
             ρe = tanh(clamp(θ[2p + 6], -4.0, 4.0))
 
-            r1 = y1 .- X * β1
-            r2 = y2 .- X * β2
+            mul!(r1, X, β1)
+            @. r1 = y1 - r1
+            mul!(r2, X, β2)
+            @. r2 = y2 - r2
 
             # Σ_resid = [se1^2  ρe*se1*se2; ρe*se1*se2  se2^2]
             e11 = se1 * se1; e12 = ρe * se1 * se2; e22 = se2 * se2
@@ -159,27 +167,7 @@ function fit_bayesian_bivariate_cluster(
         x0 = vcat(β1_0, β2_0, [log(0.4 * s1), log(0.4 * s2), 0.0, log(0.7 * s1), log(0.7 * s2), 0.0])
         opt = _laplace_map_newton(neglogpost_gg, x0; maxiter = Int(maxiter), tol = Float64(tol))
 
-        L_post = cholesky(Symmetric(opt.covariance)).L
-        θ_draws = opt.mode .+ L_post * randn(rng, d_tot, S)
-        ρb_draws = tanh.(view(θ_draws, 2p + 3, :))
-        ρe_draws = tanh.(view(θ_draws, 2p + 6, :))
-
-        rho_cluster = (;
-            mean = mean(ρb_draws),
-            sd = std(ρb_draws),
-            lower = quantile(ρb_draws, α),
-            upper = quantile(ρb_draws, 1.0 - α),
-            prob_lt = mean(ρb_draws .< 0.0),
-            prob_gt = mean(ρb_draws .> 0.0),
-        )
-        rho_resid = (;
-            mean = mean(ρe_draws),
-            sd = std(ρe_draws),
-            lower = quantile(ρe_draws, α),
-            upper = quantile(ρe_draws, 1.0 - α),
-            prob_lt = mean(ρe_draws .< 0.0),
-            prob_gt = mean(ρe_draws .> 0.0),
-        )
+        rho_cluster, rho_resid = _correlation_summaries(opt, (2p + 3, 2p + 6), S, α, rng)
         pnames = vcat(
             [Symbol("b1_", i) for i in 1:p],
             [Symbol("b2_", i) for i in 1:p],
@@ -192,15 +180,17 @@ function fit_bayesian_bivariate_cluster(
             rho_cluster, rho_resid,
             (exp(opt.mode[2p + 1]), exp(opt.mode[2p + 2])),
             opt.converged ? :converged : :not_converged,
-            (; n_obs = n, n_clusters = K, n_draws = S, level = lvl, grad_norm = opt.grad_norm),
+            (; n_obs = n, n_clusters = K, n_draws = S, level = lvl, grad_norm = opt.grad_norm,
+               hessian_min = opt.hessian_min, hessian_condition = opt.hessian_condition,
+               quadrature_order = family2 === :poisson ? quadrature_order : nothing,
+               intervals_available = opt.converged),
         )
     else
         # Gaussian (y1) + Poisson-log (y2) with correlated cluster random intercepts (b_g1, b_g2).
         # Integrate b_g1 analytically in closed form, then integrate b_g2 | y_g1 with 15-pt GH.
         # θ = [β1 (p), β2 (p), log_σb1, log_σb2, atanh_ρb, log_σe1]
-        d_tot = 2p + 4
-        gh_x, gh_w = _standard_normal_gh(15)
-        log_gh_w = log.(gh_w)
+        gh_x, _, log_gh_w = _standard_normal_gh(quadrature_order)
+        lqs = similar(gh_x)
         lgamma_y2 = loggamma.(y2 .+ 1.0)
 
         function neglogpost_gp(θ::Vector{Float64})
@@ -214,11 +204,11 @@ function fit_bayesian_bivariate_cluster(
             sb2_2 = sb2 * sb2
             se1_2 = se1 * se1
 
-            r1 = y1 .- X * β1
-            η2 = X * β2
+            mul!(r1, X, β1)
+            @. r1 = y1 - r1
+            mul!(r2, X, β2)
             ll = 0.0
             Q = length(gh_x)
-            lqs = Vector{Float64}(undef, Q)
             @inbounds for g in 1:K
                 rows_g = cl_rows[g]
                 ng = length(rows_g)
@@ -248,7 +238,7 @@ function fit_bayesian_bivariate_cluster(
                     b2 = μ_b2 + sd_b2 * gh_x[q]
                     ll2 = log_gh_w[q]
                     for i in rows_g
-                        e2 = clamp(η2[i] + b2, -20.0, 20.0)
+                        e2 = clamp(r2[i] + b2, -20.0, 20.0)
                         ll2 += y2[i] * e2 - exp(e2) - lgamma_y2[i]
                     end
                     lqs[q] = ll2
@@ -270,17 +260,7 @@ function fit_bayesian_bivariate_cluster(
         x0 = vcat(β1_0, β2_0, [log(0.4 * s1), log(0.4), 0.0, log(0.7 * s1)])
         opt = _laplace_map_newton(neglogpost_gp, x0; maxiter = Int(maxiter), tol = Float64(tol))
 
-        L_post = cholesky(Symmetric(opt.covariance)).L
-        θ_draws = opt.mode .+ L_post * randn(rng, d_tot, S)
-        ρb_draws = tanh.(view(θ_draws, 2p + 3, :))
-        rho_cluster = (;
-            mean = mean(ρb_draws),
-            sd = std(ρb_draws),
-            lower = quantile(ρb_draws, α),
-            upper = quantile(ρb_draws, 1.0 - α),
-            prob_lt = mean(ρb_draws .< 0.0),
-            prob_gt = mean(ρb_draws .> 0.0),
-        )
+        rho_cluster = only(_correlation_summaries(opt, (2p + 3,), S, α, rng))
         pnames = vcat(
             [Symbol("b1_", i) for i in 1:p],
             [Symbol("b2_", i) for i in 1:p],
@@ -293,7 +273,26 @@ function fit_bayesian_bivariate_cluster(
             rho_cluster, nothing,
             (exp(opt.mode[2p + 1]), exp(opt.mode[2p + 2])),
             opt.converged ? :converged : :not_converged,
-            (; n_obs = n, n_clusters = K, n_draws = S, level = lvl, grad_norm = opt.grad_norm),
+            (; n_obs = n, n_clusters = K, n_draws = S, level = lvl, grad_norm = opt.grad_norm,
+               hessian_min = opt.hessian_min, hessian_condition = opt.hessian_condition,
+               quadrature_order = family2 === :poisson ? quadrature_order : nothing,
+               intervals_available = opt.converged),
         )
+    end
+end
+
+function _correlation_summaries(opt, indices, S, α, rng)
+    if !opt.converged
+        return map(indices) do _
+            (; mean = NaN, sd = NaN, lower = NaN, upper = NaN, prob_lt = NaN, prob_gt = NaN)
+        end
+    end
+    L = cholesky(Symmetric(opt.covariance)).L
+    draws = opt.mode .+ L * randn(rng, length(opt.mode), S)
+    return map(indices) do i
+        ρ = tanh.(view(draws, i, :))
+        lower, upper = quantile(ρ, [α, 1.0 - α])
+        (; mean = mean(ρ), sd = std(ρ), lower, upper,
+           prob_lt = count(<(0), ρ) / S, prob_gt = count(>(0), ρ) / S)
     end
 end

@@ -294,10 +294,23 @@ using Test
             @test res_3x.intensity.mean[1] > res_u.intensity.mean[1] > 0.0
             @test res_3x.overall.mean[1] > res_u.overall.mean[1] > 0.0
 
-            # PSIS on hurdle with offset
+            # Reproduce the original PSIS.jl calibration explicitly. The built-in
+            # smoother can cross the MCSE gate on the same NB2 draws.
+            if family === :nb2
+                default = bayesian_policy_contrast(fit_h_off, df, policy;
+                    deltas=[0.6], n_draws=3000, rng=StableRNG(6320 + idx),
+                    correction=:psis, offset=0.0)
+                diag = default.metadata.psis_diagnostics
+                @test diag.backend === :builtin
+                @test (:mcse_exceeded in diag.failures) == (diag.max_mcse_to_sd > diag.mcse_sd_max)
+                @test default.metadata.intervals_available == isempty(diag.failures)
+                if !diag.passed
+                    @test all(isnan, default.lower) && all(isnan, default.covariance)
+                end
+            end
             res_psis = bayesian_policy_contrast(
                 fit_h_off, df, policy; deltas = [0.6], n_draws = 3000, rng = StableRNG(6320 + idx),
-                correction = :psis, offset = 0.0,
+                correction = :psis, psis_backend = :psisjl, offset = 0.0,
             )
             @test res_psis.metadata.intervals_available == true
             @test res_psis.metadata.uncertainty === :psis_refined_moments

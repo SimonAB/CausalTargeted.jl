@@ -1,7 +1,7 @@
 using Test
 using CausalTargeted
 using DataFrames
-using StableRNGs
+using StableRNGs, LinearAlgebra, Statistics
 
 @testset "Issue #54: Bayesian cluster discrete-time hazard & saturating rebound" begin
     @testset "fit_bayesian_cluster_hazard on irregular elapsed_days panel" begin
@@ -56,6 +56,10 @@ using StableRNGs
         fit_r = fit_bayesian_saturating_rebound(df_r, :Y, :arm, :elapsed_days; cluster = :cluster)
         @test fit_r isa BayesianSaturatingReboundFit
         @test fit_r.status === :converged
+        failed = fit_bayesian_saturating_rebound(df_r, :Y, :arm, :elapsed_days; cluster=:cluster, maxiter=1)
+        @test failed.status === :not_converged
+        @test_throws ArgumentError bayesian_rebound_contrasts(failed, [15]; reference="R")
+        @test_throws ArgumentError bayesian_rebound_contrasts(fit_r, [15]; reference="R", arms=["typo"])
         # Recover asymptotes and slower rebound in SC
         idx_R = findfirst(==("R"), fit_r.arms)
         idx_SC = findfirst(==("SC"), fit_r.arms)
@@ -67,5 +71,35 @@ using StableRNGs
         @test rc.contrasts[:SC_vs_R].mean[end] < -0.5
         @test rc.contrasts[:SC_vs_R].prob_lt[end] > 0.9
         @test rc.half_time_contrasts[:SC_vs_R].prob_gt > 0.8
+    end
+end
+
+@testset "Survival integrates the fitted interval law" begin
+    df = DataFrame(arm=repeat(["a","b"], inner=80), cl=repeat(1:20, inner=8),
+        ev=repeat([0,1], 80), dt=ones(160))
+    target = df[1:1, :]
+    for link in (:logit, :cloglog)
+        f = fit_bayesian_cluster_hazard(df, :ev, :arm; cluster=:cl, link)
+        @test f.status === :converged && f.metadata.hessian_min > 0
+        @test isfinite(f.metadata.hessian_condition) && f.metadata.grad_norm <= 1e-5
+        f31 = fit_bayesian_cluster_hazard(df, :ev, :arm; cluster=:cl, link, quadrature_order=31)
+        @test f31.metadata.quadrature_order == 31 && f31.status === :converged
+        @test f31.beta_mean ≈ f.beta_mean atol=1e-4
+        draws = 2000
+        result = bayesian_hazard_survival_contrast(f, target, [0, 1, 2]; reference="a",
+            marginalize_random_effects=false, n_draws=draws, rng=StableRNG(1))
+        η = (f.posterior_mean .+ cholesky(Symmetric(f.posterior_covariance)).L *
+            randn(StableRNG(1), 3, draws))[1,:]
+        survival = link === :logit ? inv.(1 .+ exp.(η)) : exp.(-exp.(η))
+        @test result.survival[:a].mean ≈ [1.0, mean(survival), mean(abs2, survival)]
+        @test_throws ArgumentError bayesian_hazard_survival_contrast(f, target, [1]; reference="a", arms=["typo"])
+        @test_throws ArgumentError bayesian_hazard_survival_contrast(f, target, [1]; reference="typo")
+        failed = fit_bayesian_cluster_hazard(df, :ev, :arm; cluster=:cl, link, maxiter=1)
+        @test failed.status === :not_converged
+        @test_throws ArgumentError bayesian_hazard_survival_contrast(failed, target, [1]; reference="a")
+        if link === :logit
+            @test_throws ArgumentError bayesian_hazard_survival_contrast(f, target, [1.5]; reference="a")
+            @test_throws ArgumentError fit_bayesian_cluster_hazard(df, :ev, :arm; cluster=:cl, link, elapsed_col=:dt)
+        end
     end
 end

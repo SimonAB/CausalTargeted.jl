@@ -1,4 +1,5 @@
 using CausalTargeted
+import PSIS
 import CausalDynamics
 using CategoricalArrays
 using DataFrames
@@ -9,78 +10,138 @@ using Statistics
 using Test
 
 @testset "CausalTargeted v1.0 gap fixes (Part B)" begin
-    @testset "1. Built-in pure-Julia PSIS smoother fallback" begin
+    @testset "Explicit PSIS backends and operational thresholds" begin
         rng = StableRNG(101)
-        prev_smoother = CausalTargeted._PSIS_SMOOTHER[]
-        try
-            # Force built-in fallback regardless of whether PSIS.jl extension is loaded
-            CausalTargeted._PSIS_SMOOTHER[] = nothing
+        # Well-behaved Gaussian log-ratios should yield finite weights, khat < 0.7, high ESS
+        lr_good = 0.25 .* randn(rng, 1000)
+        res_good = CausalTargeted._builtin_psis_smooth_weights(lr_good)
+        @test length(res_good.weights) == 1000
+        @test all(isfinite, res_good.weights)
+        @test all(>=(0.0), res_good.weights)
+        @test sum(res_good.weights) ≈ 1.0 atol = 1e-12
+        @test isfinite(res_good.khat)
+        @test res_good.khat < 0.7
+        @test res_good.ess > 400.0
 
-            # Well-behaved Gaussian log-ratios should yield finite weights, khat < 0.7, high ESS
-            lr_good = 0.25 .* randn(rng, 1000)
-            res_good = CausalTargeted._psis_smooth_weights(lr_good)
-            @test length(res_good.weights) == 1000
-            @test all(isfinite, res_good.weights)
-            @test all(>=(0.0), res_good.weights)
-            @test sum(res_good.weights) ≈ 1.0 atol = 1e-12
-            @test isfinite(res_good.khat)
-            @test res_good.khat < 0.7
-            @test res_good.ess > 400.0
+        # Constant log-ratios -> uniform weights, khat = 0, ESS = S
+        res_const = CausalTargeted._builtin_psis_smooth_weights(zeros(200))
+        @test res_const.weights ≈ fill(1.0 / 200, 200) atol = 1e-12
+        @test res_const.khat == 0.0
+        @test res_const.ess ≈ 200.0 atol = 1e-10
 
-            # Constant log-ratios -> uniform weights, khat = 0, ESS = S
-            res_const = CausalTargeted._psis_smooth_weights(zeros(200))
-            @test res_const.weights ≈ fill(1.0 / 200, 200) atol = 1e-12
-            @test res_const.khat == 0.0
-            @test res_const.ess ≈ 200.0 atol = 1e-10
+        # Heavy-tailed Pareto log-ratios (k_true ~ 0.95) -> khat > 0.7 triggers gate
+        u = rand(rng, 1500)
+        r_heavy = u .^ (-0.95)
+        res_heavy = CausalTargeted._builtin_psis_smooth_weights(log.(r_heavy))
+        @test isfinite(res_heavy.khat)
+        @test res_heavy.khat > 0.7
+        @test sum(res_heavy.weights) ≈ 1.0 atol = 1e-12
 
-            # Heavy-tailed Pareto log-ratios (k_true ~ 0.95) -> khat > 0.7 triggers gate
-            u = rand(rng, 1500)
-            r_heavy = u .^ (-0.95)
-            res_heavy = CausalTargeted._psis_smooth_weights(log.(r_heavy))
-            @test isfinite(res_heavy.khat)
-            @test res_heavy.khat > 0.7
-            @test sum(res_heavy.weights) ≈ 1.0 atol = 1e-12
+        # End-to-end PSIS contrast with PSIS.jl already loaded
+        N_c = 8
+        K_c = 12
+        cids = repeat(["c$k" for k in 1:K_c], inner = N_c)
+        w_v = randn(rng, K_c * N_c)
+        a_v = clamp.(0.4 .* w_v .+ 0.7 .* randn(rng, K_c * N_c), -2.5, 2.5)
+        y_v = 0.5 .+ 0.8 .* a_v .- 0.3 .* w_v .+ 0.5 .* randn(rng, K_c * N_c)
+        df_g = DataFrame(; cluster = cids, A = a_v, W = w_v, Y = y_v)
+        prior_g = ClusterGaussianPrior(;
+            mean = zeros(3),
+            covariance = 4.0 .* Matrix{Float64}(I, 3, 3),
+            residual_shape = 2.5,
+            residual_scale = 1.0,
+            cluster_shape = 2.5,
+            cluster_scale = 0.5,
+        )
+        fit_g = fit_bayesian_cluster_gcomp(df_g, :Y, :A, [:W]; cluster = :cluster, prior = prior_g)
+        pol = smooth_bounded_logit_shift_policy(-3.5, 3.5)
+        res_psis = bayesian_policy_contrast(
+            fit_g, df_g, pol; deltas = [0.5], n_draws = 1500, rng = StableRNG(102), correction = :psis,
+        )
+        @test res_psis.metadata.intervals_available == true
+        @test res_psis.metadata.uncertainty === :psis_refined_moments
+        @test res_psis.metadata.psis_diagnostics.khat < 0.7
+        @test res_psis.metadata.psis_diagnostics.ess >= 400.0
+        @test res_psis.lower[1] < res_psis.mean[1] < res_psis.upper[1]
 
-            # End-to-end PSIS contrast with _PSIS_SMOOTHER[] === nothing
-            N_c = 8
-            K_c = 12
-            cids = repeat(["c$k" for k in 1:K_c], inner = N_c)
-            w_v = randn(rng, K_c * N_c)
-            a_v = clamp.(0.4 .* w_v .+ 0.7 .* randn(rng, K_c * N_c), -2.5, 2.5)
-            y_v = 0.5 .+ 0.8 .* a_v .- 0.3 .* w_v .+ 0.5 .* randn(rng, K_c * N_c)
-            df_g = DataFrame(; cluster = cids, A = a_v, W = w_v, Y = y_v)
-            prior_g = ClusterGaussianPrior(;
-                mean = zeros(3),
-                covariance = 4.0 .* Matrix{Float64}(I, 3, 3),
-                residual_shape = 2.5,
-                residual_scale = 1.0,
-                cluster_shape = 2.5,
-                cluster_scale = 0.5,
-            )
-            fit_g = fit_bayesian_cluster_gcomp(df_g, :Y, :A, [:W]; cluster = :cluster, prior = prior_g)
-            pol = smooth_bounded_logit_shift_policy(-3.5, 3.5)
-            res_psis = bayesian_policy_contrast(
-                fit_g, df_g, pol; deltas = [0.5], n_draws = 1500, rng = StableRNG(102), correction = :psis,
-            )
-            @test res_psis.metadata.intervals_available == true
-            @test res_psis.metadata.uncertainty === :psis_refined_moments
-            @test res_psis.metadata.psis_diagnostics.khat < 0.7
-            @test res_psis.metadata.psis_diagnostics.ess >= 400.0
-            @test res_psis.lower[1] < res_psis.mean[1] < res_psis.upper[1]
+        @test res_psis.metadata.psis_diagnostics.backend === :builtin
+        @test_throws ArgumentError CausalTargeted._psis_backend(:auto)
 
-            # Overrideability of _PSIS_SMOOTHER[] is preserved
-            called = Ref(false)
-            CausalTargeted._PSIS_SMOOTHER[] = lr -> begin
-                called[] = true
-                n = length(lr)
-                (; weights = fill(1.0 / n, n), khat = 0.1, ess = Float64(n))
-            end
-            res_override = CausalTargeted._psis_smooth_weights([0.0, 1.0, 2.0])
-            @test called[] == true
-            @test res_override.khat == 0.1
-        finally
-            CausalTargeted._PSIS_SMOOTHER[] = prev_smoother
+        draws = randn(StableRNG(17), 1, 1000)
+        tail = -log.(rand(StableRNG(443), 1000))
+        summarise(x; kwargs...) = CausalTargeted._psis_weighted_summary(draws, x .* tail; kwargs...)
+        default = summarise(0.439)
+        external = summarise(0.439; psis_backend=:psisjl)
+        @test default.provenance.version == Base.pkgversion(CausalTargeted)
+        @test default.provenance.tail_rule === :min_fifth_three_sqrt
+        @test external.provenance.backend === :psisjl
+        @test external.provenance.version == Base.pkgversion(PSIS)
+        @test external.provenance.tail_rule === :psisjl_default
+        @test default.ess ≈ 398.09 atol=0.02
+        @test :ess_below_minimum in default.failures
+        @test !default.passed && all(isnan, default.covariance)
+        @test summarise(0.439; psis_backend=:builtin).ess == default.ess
+        # The extension's smoothing rule can change between PSIS releases.
+        if Base.pkgversion(PSIS) == v"0.9.10"
+            @test external.ess ≈ 406.64 atol=0.02
+            @test external.passed && all(isfinite, external.covariance)
         end
+        # Relax ESS and MCSE together to isolate the strict Pareto shape gate.
+        for backend in (:builtin, :psisjl)
+            boundary = summarise(0.521; psis_backend=backend, ess_min=100.0, mcse_sd_max=0.1)
+            @test boundary.passed == (boundary.khat < 0.7)
+            @test (:khat_exceeded in boundary.failures) == !boundary.passed
+            if backend === :builtin || Base.pkgversion(PSIS) == v"0.9.10"
+                @test boundary.passed == (backend === :psisjl)
+            end
+            at_limit = summarise(0.521; psis_backend=backend, khat_max=boundary.khat,
+                ess_min=boundary.ess, mcse_sd_max=0.1)
+            @test at_limit.failures == [:khat_exceeded]
+        end
+    end
+
+    @testset "Joint Gaussian moments for fitted and unseen sites" begin
+        rng = StableRNG(507)
+        cl = repeat(1:8, inner=12)
+        a = repeat([0.0, 1.0], inner=48)
+        y = 0.9 .+ 0.4 .* a .+ randn(rng, 8)[cl] .+ 0.25 .* randn(rng, 96)
+        prior = ClusterGaussianPrior(mean=zeros(2), covariance=4.0 * Matrix{Float64}(I, 2, 2),
+            cluster_shape=2.5, cluster_scale=0.5, residual_shape=2.5, residual_scale=0.5)
+        fit = fit_bayesian_cluster_gcomp(DataFrame(; cl, a, y), :y, :a, Symbol[]; cluster=:cl, prior)
+        @test fit.status === :converged
+        state = fit.block_state
+        S = 100_000
+        target = DataFrame(cl=[1, 1, 5, 9, 9, 10], a=[0., 1., 1., 0., 1., 1.])
+        X = hcat(ones(6), target.a)
+        β = state.beta_mean .+ state.beta_precision_chol.U \ randn(rng, 2, S)
+        site_var = fit.cluster_scale / (fit.cluster_shape - 1)
+        b = CausalTargeted._sample_cluster_effects_for_data(state, fit.stats_raw.cluster_levels,
+            target, :cl, β, fill(site_var, S), rng)
+        @test b[1, :] == b[2, :]
+        @test b[4, :] == b[5, :]
+        # Independent conditional residuals induce off-diagonal marginal covariance via β.
+        known = [1, 5]
+        C = state.beta_cluster_cov[:, known]
+        B = Diagonal(state.cluster_cond_var[known]) + C' * (state.beta_cov \ C)
+        joint = zeros(6, 6)
+        joint[1:2, 1:2] = state.beta_cov
+        joint[1:2, 3:4] = C
+        joint[3:4, 1:2] = C'
+        joint[3:4, 3:4] = B
+        joint[5, 5] = joint[6, 6] = site_var
+        @test diag(B) ≈ state.cluster_var[known]
+        expected = [state.beta_mean; state.cluster_mean[known]; 0.0; 0.0]
+        sampled = [β; b[[1, 3, 4, 6], :]]
+        @test maximum(abs, vec(mean(sampled; dims=2)) - expected) < 0.01
+        @test maximum(abs, cov(sampled; dims=2) - joint) < 0.01
+
+        design = hcat(X, Matrix{Float64}(I, 4, 4)[[1, 1, 2, 3, 3, 4], :])
+        residual = fit.residual_scale / (fit.residual_shape - 1)
+        predicted = posterior_predictive(fit, target; n_draws=S, rng=StableRNG(333)).draws
+        @test maximum(abs, vec(mean(predicted; dims=2)) - design * expected) < 0.01
+        @test maximum(abs, cov(predicted; dims=2) - (design * joint * design' + residual * I)) < 0.015
+        @test var(predicted[1, :]) ≈ dot(X[1, :], state.beta_cov * X[1, :]) +
+            2dot(X[1, :], C[:, 1]) + state.cluster_var[1] + residual rtol=0.03
     end
 
     @testset "2. Public posterior_predictive API for Gaussian & Hurdle cluster models" begin

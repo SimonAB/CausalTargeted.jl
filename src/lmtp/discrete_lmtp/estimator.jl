@@ -429,7 +429,7 @@ function _prepare_discrete_lmtp_data(
     )
     return (;
         data_clean, analysis, a, W, n, baseline, obs_mask, has_ipcw, extra_cols,
-        miss_meta, cluster_ids, analysis_fold_groups,
+        miss_meta, cluster_ids, analysis_fold_groups, input_rows,
     )
 end
 
@@ -648,7 +648,9 @@ curves, preserving covariance between policy estimates. Each fold's outcome
 model is shared across both policies; policy-specific treatment models remain
 separate. Cluster intervals use `G − 1` degrees of freedom. Finite default ratio
 caps gate EIF uncertainty; set `weight_truncation=false` for supported
-uncapped inference. Remaining `kwargs` are forwarded to
+uncapped inference. For joint inference across unclustered fits, supply
+`unit_id` as a column name or vector of unique subject identifiers. Clustered
+fits use the cluster identifiers after applying the missing-data rule. Remaining `kwargs` are forwarded to
 [`run_discrete_lmtp`](@ref).
 """
 function run_discrete_lmtp_contrast(
@@ -671,6 +673,7 @@ function run_discrete_lmtp_contrast(
     epochs::Int = 3,
     handle_missing::Symbol = :drop,
     cluster::Union{Nothing, Symbol, AbstractVector} = nothing,
+    unit_id::Union{Nothing, Symbol, AbstractVector} = nothing,
     fold_groups::Union{Nothing, AbstractVector} = nothing,
 )
     levels_vec = collect(levels)
@@ -687,6 +690,16 @@ function run_discrete_lmtp_contrast(
         fold_groups = fold_groups,
         rng = rng,
     )
+    unit_ids = if unit_id === nothing
+        nothing
+    else
+        ids = unit_id isa Symbol ? df[!, unit_id] : unit_id
+        length(ids) == nrow(df) || throw(ArgumentError("unit_id must match input rows"))
+        kept = collect(ids[prep.input_rows])
+        allunique(kept) && !any(ismissing, kept) && !any(isnothing, kept) ||
+            throw(ArgumentError("unit_id requires unique, non-missing identifiers"))
+        kept
+    end
     a_hi = _factorise_treatment(apply_discrete_policy(prep.a, prep.W, pol_hi))
     a_ref = _factorise_treatment(apply_discrete_policy(prep.a, prep.W, pol_ref))
     if prep.n == 0
@@ -712,6 +725,8 @@ function run_discrete_lmtp_contrast(
             contrast = string(arm_hi, "_vs_", arm_ref),
             ic = empty_score, point_score = copy(empty_score),
             covariance_kind = prep.cluster_ids === nothing ? :unit : :cluster,
+            cluster = prep.cluster_ids,
+            unit_ids = unit_ids,
             nuisance_fit_counts = (outcome_model_fits = 0, treatment_model_fits = 0),
             inference_status = :empty_sample,
             inference_df = NaN,
@@ -743,6 +758,8 @@ function run_discrete_lmtp_contrast(
             contrast = string(arm_hi, "_vs_", arm_ref),
             ic = zero_score, point_score = copy(zero_score),
             covariance_kind = prep.cluster_ids === nothing ? :unit : :cluster,
+            cluster = prep.cluster_ids,
+            unit_ids = unit_ids,
             nuisance_fit_counts = (outcome_model_fits = 0, treatment_model_fits = 0),
             inference_status = :trivial,
             inference_df = prep.cluster_ids === nothing ? Inf : length(unique(prep.cluster_ids)) - 1,
@@ -833,6 +850,8 @@ function run_discrete_lmtp_contrast(
         ic = contrast_ic,
         point_score = point_score,
         covariance_kind = cluster_ids === nothing ? :unit : :cluster,
+        cluster = cluster_ids,
+        unit_ids = unit_ids,
         nuisance_fit_counts = (
             outcome_model_fits = length(fold_sets),
             treatment_model_fits = 2 * length(fold_sets),

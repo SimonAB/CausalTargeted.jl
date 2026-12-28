@@ -31,6 +31,11 @@ using Statistics
         fit = fit_bayesian_bivariate_cluster(df, :Y1, :Y2, [:W]; cluster = :cluster, family2 = :gaussian, n_draws = 800, rng = StableRNG(5502))
         @test fit isa BayesianBivariateClusterFit
         @test fit.status === :converged
+        @test fit.metadata.intervals_available && isfinite(fit.metadata.hessian_condition)
+        failed = fit_bayesian_bivariate_cluster(df, :Y1, :Y2, [:W]; cluster=:cluster, maxiter=1)
+        @test !failed.metadata.intervals_available
+        @test all(isnan, failed.posterior_covariance)
+        @test isnan(failed.rho_cluster.lower) && isnan(failed.rho_resid.prob_gt)
         @test fit.rho_cluster.mean > 0.4
         @test fit.rho_cluster.prob_gt > 0.95
         @test fit.rho_resid.mean < -0.25

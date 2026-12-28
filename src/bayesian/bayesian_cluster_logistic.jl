@@ -455,7 +455,7 @@ end
     bayesian_policy_contrast(fit::BayesianClusterLogisticFit, target, policy;
         deltas, n_draws=2000, rng=Random.default_rng(), level=0.95,
         mc_level=0.95, weighting=:individual, cluster=fit.cluster,
-        correction=:none, marginalize_random_effects=true)
+        correction=:none, psis_backend=:builtin, marginalize_random_effects=true)
 
 Marginal `:policy_vs_observed` risk-difference contrasts from a fitted
 hierarchical Bayesian logistic model.
@@ -464,12 +464,12 @@ When `marginalize_random_effects=true` (default), integrates over
 `b_k ~ Normal(0, σ_b²)` via 25-node Gauss-Hermite quadrature for every joint
 draw `(β^(s), σ_b²^(s))` (distinct from setting `b_k = 0` under the nonlinear
 logit link). Supports `weighting = :individual` or `:cluster`, and
-`correction = :none` or `:psis` (requiring `using PSIS`).
+`correction = :none` or `:psis` (use `psis_backend=:psisjl` after loading PSIS to select the extension).
 """
 function bayesian_policy_contrast(fit::BayesianClusterLogisticFit, target::AbstractDataFrame, policy;
         deltas, n_draws::Integer = 2000, rng::AbstractRNG = Random.default_rng(),
         level::Real = 0.95, mc_level::Real = 0.95, weighting::Symbol = :individual,
-        cluster::Union{Nothing, Symbol} = fit.cluster, correction::Symbol = :none,
+        cluster::Union{Nothing, Symbol} = fit.cluster, correction::Symbol = :none, psis_backend::Symbol = :builtin,
         marginalize_random_effects::Bool = true)
     inp = _prepare_bayesian_contrast_inputs(fit, target, policy;
         deltas, n_draws, level, mc_level, weighting, cluster, correction)
@@ -542,7 +542,7 @@ function bayesian_policy_contrast(fit::BayesianClusterLogisticFit, target::Abstr
 
     return _summarise_bayesian_contrast_draws(contrast_draws;
         deltas = inp.deltas, level = Float64(level), mc_level = Float64(mc_level),
-        S, correction, log_ratios, fit_metadata = fit.metadata,
+        S, correction, psis_backend, log_ratios, fit_metadata = fit.metadata,
         design_metadata = fit.design_metadata, target_kind,
         weighting, n_target, policy_constants = inp.policy_constants,
         vi_uncertainty = :jaakkola_jordan_structured_vi)

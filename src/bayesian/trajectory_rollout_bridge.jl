@@ -2,23 +2,54 @@
 # CausalDynamics.simulate_counterfactual_trajectories adapters for fitted
 # CausalTargeted hierarchical cluster transition models (Issue #39).
 
-function _rollout_update_lag!(df::DataFrame, lag_col::Union{Nothing, Symbol}, prev_state::AbstractVector{<:Real})
-    if lag_col !== nothing
-        df[!, lag_col] = Float64.(prev_state)
+"""Create a private, serial design workspace per rollout for additive numeric lags."""
+function _rollout_design(fit, baseline, lag_col, initial_state)
+    frame = DataFrame(baseline)
+    lag_col === nothing || (frame[!, lag_col] = copy(initial_state))
+    schema = fit.schema
+    lag_index = fit.basis === nothing ? findfirst(==(lag_col), schema.covariates) : nothing
+    if fit.basis !== nothing || (!isnothing(lag_index) &&
+            !(schema.terms[lag_index] isa StatsModels.ContinuousTerm))
+        return function (state, arm)
+            lag_col === nothing || (frame[!, lag_col] = copy(state))
+            return _arm_design_matrix(fit, frame, arm)
+        end
     end
-    return df
+
+    # The schema omits the intercept, which design_matrix prepends.
+    lag_feature = findfirst(==(string(lag_col)), schema.feature_names)
+    cache = Dict{Any, Matrix{Float64}}()
+    return function (state, arm)
+        X = get!(cache, arm) do
+            _arm_design_matrix(fit, frame, arm)
+        end
+        if lag_index !== nothing && lag_col !== fit.treatment
+            X[:, 1 + lag_feature] .= state
+        end
+        return X
+    end
 end
 
-function _rollout_cluster_effects(
-    cluster_ids::AbstractVector,
-    σ_b::Float64,
-    rng::AbstractRNG,
-)
-    n = length(cluster_ids)
-    σ_b <= 0.0 && return zeros(Float64, n)
-    uniq = unique(cluster_ids)
-    draws = Dict(c => σ_b * randn(rng) for c in uniq)
-    return [draws[c] for c in cluster_ids]
+"""Index each baseline row by its site, preserving first appearance order."""
+function _rollout_sites(cluster_ids)
+    indices = Dict{eltype(cluster_ids), Int}()
+    return [get!(indices, site, length(indices) + 1) for site in cluster_ids]
+end
+
+"""Sample one persistent intercept per new site for all visits and arms."""
+function _rollout_cluster_effects(sites, σ_b, rng)
+    σ_b == 0 && return zeros(length(sites))
+    intercepts = σ_b .* randn(rng, maximum(sites))
+    return intercepts[sites]
+end
+
+"""Invert the positive conditional survival function without subtracting nearly equal CDFs."""
+function _rollout_positive_count(family, μ, θ, u)
+    d = family === :poisson ? Poisson(μ) : NegativeBinomial(θ, θ / (θ + μ))
+    positive_mass = ccdf(d, 0)
+    positive_mass > 0 || throw(DomainError(μ, "positive count probability underflowed"))
+    # At the left endpoint the unconditional inverse can return zero.
+    return u == 0 ? 1 : cquantile(d, (1 - u) * positive_mass)
 end
 
 """
@@ -39,7 +70,11 @@ end
 
 Roll a fitted [`BayesianClusterGCompFit`](@ref) transition model forward over
 discrete steps ``k = 0, 1, \\dots, T`` under each intervention in `interventions`
-using shared parameter and exogenous draws across arms.
+using shared parameter draws across arms. The built-in transition samples one
+new random intercept per site and component for all visits and arms when
+`marginalize_random_effects=true`, and sets it to zero otherwise. Innovations
+are coupled by row and mechanism at each visit. A custom `step_fn` controls
+its own coupling within each visit. A non-converged fit raises `ArgumentError`.
 """
 function CausalDynamics.simulate_counterfactual_trajectories(
     fit::BayesianClusterGCompFit,
@@ -57,6 +92,8 @@ function CausalDynamics.simulate_counterfactual_trajectories(
     marginalize_random_effects::Bool = true,
     pairing::Symbol = :shared_exogenous_rollout,
 )
+    fit.converged && fit.status === :converged ||
+        throw(ArgumentError("trajectory rollout requires a converged fit (status $(fit.status))"))
     hasproperty(baseline_df, state_col) ||
         throw(ArgumentError("baseline_df missing state_col :$state_col"))
     hasproperty(baseline_df, fit.cluster) ||
@@ -64,23 +101,23 @@ function CausalDynamics.simulate_counterfactual_trajectories(
     n = nrow(baseline_df)
     p = length(fit.posterior_mean)
     L_cov = cholesky(Symmetric(fit.posterior_covariance)).L
-    cluster_ids = collect(baseline_df[!, fit.cluster])
+    sites = _rollout_sites(baseline_df[!, fit.cluster])
     baseline_state = Float64.(baseline_df[!, state_col])
 
     param_sampler = r -> begin
         β = fit.posterior_mean .+ L_cov * randn(r, p)
         σ2_b = rand(r, InverseGamma(fit.cluster_shape, fit.cluster_scale))
         σ2_eps = rand(r, InverseGamma(fit.residual_shape, fit.residual_scale))
-        (; β, σ_b = marginalize_random_effects ? sqrt(max(0.0, σ2_b)) : 0.0,
+        σ_b = marginalize_random_effects ? sqrt(σ2_b) : 0.0
+        b = _rollout_cluster_effects(sites, σ_b, r)
+        (; β, σ_b, b,
            σ_eps = sqrt(max(0.0, σ2_eps)))
     end
 
+    design = _rollout_design(fit, baseline_df, lag_col, baseline_state)
     default_step = (state, arm_val, θ, k, arm_rng) -> begin
-        df_k = copy(baseline_df)
-        _rollout_update_lag!(df_k, lag_col, state)
-        X_k = _arm_design_matrix(fit, df_k, arm_val)
-        b_k = _rollout_cluster_effects(cluster_ids, θ.σ_b, arm_rng)
-        return X_k * θ.β .+ b_k .+ θ.σ_eps .* randn(arm_rng, n)
+        X = design(state, arm_val)
+        return X * θ.β .+ θ.b .+ θ.σ_eps .* randn(arm_rng, n)
     end
 
     return CausalDynamics.simulate_counterfactual_trajectories(
@@ -93,6 +130,7 @@ function CausalDynamics.simulate_counterfactual_trajectories(
         level = level,
         rng = rng,
         pairing = pairing,
+        _innovation_schedule = step_fn === nothing ? :unit_mechanism : :step_seed_replay,
         context = (model = :bayesian_cluster_gcomp, state_col = state_col),
     )
 end
@@ -114,9 +152,17 @@ end
         pairing::Symbol = :shared_exogenous_rollout,
     ) -> CounterfactualTrajectoryRollout
 
+For positive counts, a common uniform per row and visit selects a quantile
+of the zero-truncated Poisson or NB2 distribution, even when the other arm
+has no event. The summary can average integer draws across individuals.
+
 Roll a fitted [`BayesianClusterHurdleFit`](@ref) transition model forward over
 discrete steps ``k = 0, 1, \\dots, T`` under each intervention in `interventions`
-using shared parameter and exogenous draws across arms.
+using shared parameter draws across arms. The built-in transition samples one
+new random intercept per site and component for all visits and arms when
+`marginalize_random_effects=true`, and sets it to zero otherwise. Innovations
+are coupled by row and mechanism at each visit. A custom `step_fn` controls
+its own coupling within each visit. A non-converged fit raises `ArgumentError`.
 """
 function CausalDynamics.simulate_counterfactual_trajectories(
     fit::BayesianClusterHurdleFit,
@@ -135,6 +181,8 @@ function CausalDynamics.simulate_counterfactual_trajectories(
     offset::Union{Nothing, Real, Symbol, AbstractVector{<:Real}} = nothing,
     pairing::Symbol = :shared_exogenous_rollout,
 )
+    fit.converged && fit.status === :converged ||
+        throw(ArgumentError("trajectory rollout requires a converged fit (status $(fit.status))"))
     hasproperty(baseline_df, state_col) ||
         throw(ArgumentError("baseline_df missing state_col :$state_col"))
     hasproperty(baseline_df, fit.cluster) ||
@@ -142,7 +190,7 @@ function CausalDynamics.simulate_counterfactual_trajectories(
     pf, inf = fit.presence_fit, fit.intensity_fit
     n = nrow(baseline_df)
     p1 = length(pf.posterior_mean)
-    cluster_ids = collect(baseline_df[!, fit.cluster])
+    sites = _rollout_sites(baseline_df[!, fit.cluster])
     baseline_state = Float64.(baseline_df[!, state_col])
     off_res = _resolve_contrast_offset(fit.offset, baseline_df, offset)
     is_lognormal = fit.family === :lognormal
@@ -159,35 +207,30 @@ function CausalDynamics.simulate_counterfactual_trajectories(
         σ2_b2 = d2.σ2_b_draws[1]
         σ_eps = is_lognormal ? sqrt(max(0.0, d2.σ2_eps_draws[1])) : 0.0
         θ_disp = (!is_lognormal && fit.family === :nb2) ? exp(d2.log_disp_draws[1]) : 1.0
-        (; β1, β2,
-           σ_b1 = marginalize_random_effects ? sqrt(max(0.0, σ2_b1)) : 0.0,
-           σ_b2 = marginalize_random_effects ? sqrt(max(0.0, σ2_b2)) : 0.0,
-           σ_eps, θ_disp)
+        σ_b1 = marginalize_random_effects ? sqrt(σ2_b1) : 0.0
+        σ_b2 = marginalize_random_effects ? sqrt(σ2_b2) : 0.0
+        b1 = _rollout_cluster_effects(sites, σ_b1, r)
+        b2 = _rollout_cluster_effects(sites, σ_b2, r)
+        (; β1, β2, σ_b1, σ_b2, b1, b2, σ_eps, θ_disp)
     end
 
+    presence = _rollout_design(pf, baseline_df, lag_col, baseline_state)
+    intensity = _rollout_design(inf, baseline_df, lag_col, baseline_state)
     default_step = (state, arm_val, θ, k, arm_rng) -> begin
-        df_k = copy(baseline_df)
-        _rollout_update_lag!(df_k, lag_col, state)
-        X1_k = _arm_design_matrix(pf, df_k, arm_val)
-        X2_k = _arm_design_matrix(inf, df_k, arm_val)
-        b1_k = _rollout_cluster_effects(cluster_ids, θ.σ_b1, arm_rng)
-        b2_k = _rollout_cluster_effects(cluster_ids, θ.σ_b2, arm_rng)
-        η1 = X1_k * θ.β1 .+ b1_k
-        η2 = off_res.mode === :zero ?
-            (X2_k * θ.β2 .+ b2_k) :
-            (X2_k * θ.β2 .+ b2_k .+ off_res.values)
+        η1 = presence(state, arm_val) * θ.β1 .+ θ.b1
+        η2 = intensity(state, arm_val) * θ.β2 .+ θ.b2
+        off_res.mode === :zero || (η2 .+= off_res.values)
         next_state = Vector{Float64}(undef, n)
         @inbounds for i in 1:n
             p_i = _cl_logistic(η1[i])
             u_pres = rand(arm_rng)
-            z_int = randn(arm_rng)
+            innovation = is_lognormal ? randn(arm_rng) : rand(arm_rng)
             if u_pres < p_i
                 if is_lognormal
-                    next_state[i] = exp(clamp(η2[i] + θ.σ_eps * z_int, -20.0, 20.0))
+                    next_state[i] = exp(clamp(η2[i] + θ.σ_eps * innovation, -20.0, 20.0))
                 else
                     μ_i = exp(clamp(η2[i], -20.0, 20.0))
-                    # Positive-truncated count draw via coupled uniform / fallback
-                    next_state[i] = max(1.0, μ_i)
+                    next_state[i] = _rollout_positive_count(fit.family, μ_i, θ.θ_disp, innovation)
                 end
             else
                 next_state[i] = 0.0
@@ -206,6 +249,7 @@ function CausalDynamics.simulate_counterfactual_trajectories(
         level = level,
         rng = rng,
         pairing = pairing,
+        _innovation_schedule = step_fn === nothing ? :unit_mechanism : :step_seed_replay,
         context = (model = :bayesian_cluster_hurdle, family = fit.family, state_col = state_col),
     )
 end

@@ -47,7 +47,7 @@ function _ppi_projection(ic::Matrix{Float64}, D::Matrix{Float64})
     return W, r, tol
 end
 
-function _ppi_cluster_covariance(ic::Matrix{Float64}, cluster_ids::AbstractVector, d::Int, correction::Symbol)
+function _ppi_cluster_sums(ic::Matrix{Float64}, cluster_ids::AbstractVector)
     n, p_out = size(ic)
     length(cluster_ids) == n || throw(ArgumentError("cluster length must match subject rows"))
     groups = Dict{Any, Vector{Int}}()
@@ -55,11 +55,10 @@ function _ppi_cluster_covariance(ic::Matrix{Float64}, cluster_ids::AbstractVecto
         push!(get!(groups, cluster_ids[i], Int[]), i)
     end
     n_clusters = length(groups)
-    n_clusters >= 2 || throw(ArgumentError("cluster inference requires at least two clusters"))
-    correction === :df && n_clusters <= d && throw(ArgumentError("df correction requires n_clusters > d"))
-    scale = correction === :df ? n_clusters / (n_clusters - d) : 1.0
+    ids = unique(cluster_ids)
     S_c = zeros(Float64, n_clusters, p_out)
-    for (g, idxs) in enumerate(values(groups))
+    for (g, id) in enumerate(ids)
+        idxs = groups[id]
         @inbounds for j in 1:p_out
             s = 0.0
             for i in idxs
@@ -68,8 +67,7 @@ function _ppi_cluster_covariance(ic::Matrix{Float64}, cluster_ids::AbstractVecto
             S_c[g, j] = s
         end
     end
-    covariance = (S_c' * S_c) .* (scale / n^2)
-    return covariance, n_clusters
+    return S_c, ids
 end
 
 # Equations S14–S16 use uncentred influence cross-products. Differentiating
@@ -134,14 +132,19 @@ function _ppi_finish(spec, method::Symbol, base, refs, diagnostics;
     end
     # MD is applied inside each Gaussian root before the projection (§S5.1).
     if cluster_ids === nothing
-        scale = correction === :df ? n / (n - d) : 1.0
-        covariance = (ic' * ic) .* (scale / n^2)
+        contributions = ic
         n_clusters = n
         covariance_kind = :unit
     else
-        covariance, n_clusters = _ppi_cluster_covariance(ic, cluster_ids, d, correction)
+        contributions, ids = _ppi_cluster_sums(ic, cluster_ids)
+        n_clusters = length(ids)
+        n_clusters >= 2 || throw(ArgumentError("cluster inference requires at least two clusters"))
+        correction === :df && n_clusters <= d &&
+            throw(ArgumentError("df correction requires n_clusters > d"))
         covariance_kind = :cluster
     end
+    scale = correction === :df ? n_clusters / (n_clusters - d) : 1.0
+    covariance = (contributions' * contributions) .* (scale / n^2)
     all(isfinite, covariance) && all(isfinite, θ) ||
         throw(ArgumentError("non-finite estimate or covariance"))
     se = sqrt.(diag(covariance))
@@ -208,8 +211,8 @@ function _ppi_finish(spec, method::Symbol, base, refs, diagnostics;
         end
     end
     cluster_diag = cluster_ids === nothing ? (; covariance_kind, n_clusters) :
-        (; covariance_kind, n_clusters, cluster = cluster_label)
-    info = merge(diagnostics, cluster_diag, acq_diag, (; rank = r, rank_tolerance = tol,
+        (; covariance_kind, n_clusters, cluster = cluster_label, cluster_ids = collect(cluster_ids))
+    info = merge(diagnostics, cluster_diag, acq_diag, (; variance_scale = scale, rank = r, rank_tolerance = tol,
                                 null_columns, correction, level,
                                 masks = [pair.mask for pair in refs]))
     return LongitudinalPPIResult(spec, method, θ, ic, covariance, se, ci_lower,

@@ -24,6 +24,7 @@
 - Discrete-time survival and competing-risk cumulative incidence (`SurvivalPolicy`, `CompetingRiskSurvivalPolicy`, `run_survival_lmtp`) with continuous shifts or categorical recodes
 - Covariate-conditional DiD, domain transport weights and augmented estimates (`domain_transport_weights`, `run_transport_dr`), and policy choice (`choose_policy`)
 - Estimation under IV, front-door, proximal and partial-interference assumptions, and bounds under hidden confounding
+- Joint sampling uncertainty for discrete LMTP contrasts aligned by independent-unit identifier, longitudinal PPI with its fitted correction, and partial interference with within-block centring. Targeted arm means weight peer assignments, whereas overall means weight the whole cluster.
 - Synthetic DGPs for **package** tests
 - Soft façades for mediation APIs (implementation in **CausalMediation.jl**)
 - Internal **`CausalTargeted.MediationSPI`** submodule (not exported at top level): semver-tracked low-level contract for `CausalMediation.jl` (design/factor helpers, density-ratio and clever-covariate primitives, parallel RNG helpers, hierarchical Gaussian VI/PSIS internals, and mediation synthetic DGPs)

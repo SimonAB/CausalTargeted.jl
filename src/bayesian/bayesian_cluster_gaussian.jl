@@ -541,7 +541,7 @@ end
     bayesian_policy_contrast(fit::BayesianClusterGCompFit, target, policy;
         deltas, n_draws=2000, rng=Random.default_rng(), level=0.95,
         mc_level=0.95, weighting=:individual, cluster=fit.cluster,
-        correction=:none)
+        correction=:none, psis_backend=:builtin)
 
 Marginal `:policy_vs_observed` contrasts from a fitted hierarchical Gaussian
 model, integrating over the cluster-effect distribution (`E[b_k] = 0`).
@@ -555,7 +555,7 @@ intervals and covariance are withheld (`NaN` / unavailable).
 function bayesian_policy_contrast(fit::BayesianClusterGCompFit, target::AbstractDataFrame, policy;
         deltas, n_draws::Integer = 2000, rng::AbstractRNG = Random.default_rng(),
         level::Real = 0.95, mc_level::Real = 0.95, weighting::Symbol = :individual,
-        cluster::Union{Nothing, Symbol} = fit.cluster, correction::Symbol = :none)
+        cluster::Union{Nothing, Symbol} = fit.cluster, correction::Symbol = :none, psis_backend::Symbol = :builtin)
     inp = _prepare_bayesian_contrast_inputs(fit, target, policy;
         deltas, n_draws, level, mc_level, weighting, cluster, correction)
     m, p, w = inp.m, inp.p, inp.w
@@ -593,7 +593,7 @@ function bayesian_policy_contrast(fit::BayesianClusterGCompFit, target::Abstract
 
     return _summarise_bayesian_contrast_draws(contrast_draws;
         deltas = inp.deltas, level = Float64(level), mc_level = Float64(mc_level),
-        S, correction, log_ratios, fit_metadata = fit.metadata,
+        S, correction, psis_backend, log_ratios, fit_metadata = fit.metadata,
         design_metadata = fit.design_metadata, target_kind = :fixed_cohort_marginal,
         weighting, n_target = inp.n_target, policy_constants = inp.policy_constants,
         vi_uncertainty = :structured_variational, extra_fields = extra)
@@ -614,6 +614,7 @@ unseen clusters).
 """
 function posterior_predictive(fit::BayesianClusterGCompFit, data::AbstractDataFrame;
         n_draws::Int = 200, rng::AbstractRNG = Random.default_rng())
+    fit.status === :converged || throw(ArgumentError("posterior prediction requires a converged fit (got $(fit.status))"))
     n_draws >= 1 || throw(ArgumentError("n_draws must be positive"))
     frame = _bayesian_predictor_frame(data, fit.treatment, fit.covariates)
     n = nrow(frame)

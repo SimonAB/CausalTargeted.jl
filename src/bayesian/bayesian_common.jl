@@ -121,6 +121,14 @@ function _build_cluster_index(X::AbstractMatrix{<:Real}, y::AbstractVector{<:Rea
     any(ismissing, cluster_ids) && throw(ArgumentError("cluster_ids must not contain missing values"))
     Xf = Matrix{Float64}(X)
     yf = Float64.(y)
+    levels, cidx, rows_by_cluster = _cluster_rows(cluster_ids)
+    sizes = length.(rows_by_cluster)
+    return _ClusterIndex(n, p, length(levels), Xf, yf, levels, cidx, rows_by_cluster, sizes)
+end
+
+# Keep the same encounter order in the variational and Laplace likelihoods.
+function _cluster_rows(cluster_ids::AbstractVector)
+    n = length(cluster_ids)
     T = nonmissingtype(eltype(cluster_ids))
     levels = Vector{T}()
     level_to_idx = Dict{T, Int}()
@@ -136,9 +144,7 @@ function _build_cluster_index(X::AbstractMatrix{<:Real}, y::AbstractVector{<:Rea
         cidx[i] = idx
         push!(rows_by_cluster[idx], i)
     end
-    K = length(levels)
-    sizes = [length(r) for r in rows_by_cluster]
-    return _ClusterIndex{T}(n, p, K, Xf, yf, levels, cidx, rows_by_cluster, sizes)
+    return levels, cidx, rows_by_cluster
 end
 
 """
@@ -378,8 +384,6 @@ end
 # PSIS smoothing & operational refinement gates
 # ---------------------------------------------------------------------------
 
-const _PSIS_SMOOTHER = Ref{Any}(nothing)
-
 # Empirical-Bayes Zhang & Stephens (2009) GPD fit on sorted non-negative
 # exceedances x[1] <= ... <= x[M] with x[end] > 0. Includes Vehtari et al. (2024)
 # weakly informative prior shrinkage on the shape parameter k.
@@ -486,10 +490,17 @@ function _builtin_psis_smooth_weights(log_ratios::AbstractVector{Float64})
     return (; weights = w, khat = k_hat, ess)
 end
 
-function _psis_smooth_weights(log_ratios::AbstractVector{Float64})
-    fn = _PSIS_SMOOTHER[]
-    fn === nothing && return _builtin_psis_smooth_weights(log_ratios)
-    return fn(log_ratios)
+function _psis_backend(backend::Symbol)
+    if backend === :builtin
+        return (; backend, version = Base.pkgversion(@__MODULE__),
+            tail_rule = :min_fifth_three_sqrt, smoother = _builtin_psis_smooth_weights)
+    elseif backend === :psisjl
+        ext = Base.get_extension(@__MODULE__, :CausalTargetedPSISExt)
+        ext === nothing && throw(ArgumentError("load PSIS.jl before selecting psis_backend=:psisjl"))
+        return (; backend, version = Base.pkgversion(ext.PSIS),
+            tail_rule = :psisjl_default, smoother = ext._run_psis)
+    end
+    throw(ArgumentError("psis_backend must be :builtin or :psisjl"))
 end
 
 function _weighted_quantile(values::AbstractVector{Float64}, weights::AbstractVector{Float64}, q::Float64)
@@ -519,24 +530,28 @@ than silently falling back to raw VI.
 """
 function _psis_weighted_summary(draws::AbstractMatrix{Float64},
         log_ratios::AbstractVector{Float64};
-        level::Float64 = 0.95, khat_max::Float64 = 0.7,
+        level::Float64 = 0.95, psis_backend::Symbol = :builtin, khat_max::Float64 = 0.7,
         ess_min::Float64 = 400.0, mcse_sd_max::Float64 = 0.05)
     m, S = size(draws)
+    S == length(log_ratios) || throw(DimensionMismatch("one log ratio per draw is required"))
+    backend = _psis_backend(psis_backend)
+    provenance = (; backend = backend.backend, version = backend.version,
+        tail_rule = backend.tail_rule, khat_max, ess_min, mcse_sd_max)
     failures = Symbol[]
     if !all(isfinite, log_ratios)
         push!(failures, :nonfinite_log_ratios)
-        return (; passed = false, failures, khat = NaN, ess = NaN,
+        return (; provenance, passed = false, failures, khat = NaN, ess = NaN,
             mean = fill(NaN, m), sd = fill(NaN, m), mcse = fill(NaN, m),
             lower = fill(NaN, m), upper = fill(NaN, m), covariance = fill(NaN, m, m),
             max_mcse_to_sd = NaN)
     end
-    smoothed = _psis_smooth_weights(log_ratios)
+    smoothed = backend.smoother(log_ratios)
     w = smoothed.weights
     khat = smoothed.khat
     ess = smoothed.ess
     if !(all(isfinite, w) && isfinite(khat) && isfinite(ess) && sum(w) > 0)
         push!(failures, :nonfinite_psis_weights)
-        return (; passed = false, failures, khat, ess,
+        return (; provenance, passed = false, failures, khat, ess,
             mean = fill(NaN, m), sd = fill(NaN, m), mcse = fill(NaN, m),
             lower = fill(NaN, m), upper = fill(NaN, m), covariance = fill(NaN, m, m),
             max_mcse_to_sd = NaN)
@@ -592,12 +607,12 @@ function _psis_weighted_summary(draws::AbstractMatrix{Float64},
     passed = isempty(failures)
 
     if !passed
-        return (; passed = false, failures, khat, ess,
+        return (; provenance, passed = false, failures, khat, ess,
             mean = μ, sd = fill(NaN, m), mcse = fill(NaN, m),
             lower = fill(NaN, m), upper = fill(NaN, m), covariance = fill(NaN, m, m),
             max_mcse_to_sd = max_ratio)
     end
-    return (; passed = true, failures, khat, ess, mean = μ, sd, mcse,
+    return (; provenance, passed = true, failures, khat, ess, mean = μ, sd, mcse,
         lower, upper, covariance = Matrix(Symmetric(cov_mat)), max_mcse_to_sd = max_ratio)
 end
 
@@ -719,14 +734,14 @@ end
 
 function _summarise_bayesian_contrast_draws(contrast_draws::Matrix{Float64};
         deltas::Vector{Float64}, level::Float64, mc_level::Float64,
-        S::Int, correction::Symbol, log_ratios::Union{Nothing, Vector{Float64}} = nothing,
+        S::Int, correction::Symbol, psis_backend::Symbol = :builtin, log_ratios::Union{Nothing, Vector{Float64}} = nothing,
         fit_metadata::NamedTuple, design_metadata::NamedTuple,
         target_kind::Symbol, weighting::Symbol, n_target::Int,
         policy_constants::NamedTuple, vi_uncertainty::Symbol,
         extra_fields::NamedTuple = NamedTuple())
     if correction === :psis
-        psis_res = _psis_weighted_summary(contrast_draws, log_ratios; level)
-        psis_diagnostics = (; passed = psis_res.passed, failures = psis_res.failures,
+        psis_res = _psis_weighted_summary(contrast_draws, log_ratios; level, psis_backend)
+        psis_diagnostics = (; psis_res.provenance..., passed = psis_res.passed, failures = psis_res.failures,
             khat = psis_res.khat, ess = psis_res.ess, max_mcse_to_sd = psis_res.max_mcse_to_sd)
         metadata = (; fit_metadata..., functional = :policy_vs_observed,
             factual_reference = :observed, target = target_kind, weighting, n_target,
@@ -893,8 +908,11 @@ function _sample_cluster_effects_for_data(
             push!(get!(rows_by_c, cids[i], Int[]), i)
         end
         has_re = isfinite(block_state.cluster_precision)
+        # E[b | β] = E[b] + Cov(b, β) * precision(β) * (β - E[β]).
+        # The stored Cholesky factors the precision, not the covariance.
+        U = block_state.beta_precision_chol.U
         B_cond = has_re && !isempty(fitted_levels) ?
-            (block_state.beta_precision_chol \ block_state.beta_cluster_cov) :
+            U' * (U * block_state.beta_cluster_cov) :
             zeros(Float64, size(beta_draws, 1), 0)
         Δβ = beta_draws .- block_state.beta_mean
         for (c, rows) in rows_by_c

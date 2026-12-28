@@ -40,6 +40,17 @@ reports both the outcome contrast ``\tau(\delta)`` and the realised exposure
 shift ``\Delta(\delta)`` with Wald and studentised multiplier bootstrap
 intervals (`studentised_multiplier_ci`).
 
+## Joint discrete policy contrasts
+
+Pass a vector of fitted contrasts to `joint_uncertainty_from_lmtp_contrast`.
+Clustered fits carry their cluster identifiers through the missing-data
+rule. The bridge sums each contrast’s influence values within sites and
+aligns sites by identifier. Independent observations require a unique
+`unit_id` supplied to each `run_discrete_lmtp_contrast` fit. Use the same
+identifier scheme for all fits. If the sets of independent units differ,
+the bridge withholds joint inference. With `retain = :influence`, each
+row represents one independent unit.
+
 ## Continuous LMTP grids, contrasts & core TMLE
 
 For a worked example of the direct contrast interface, see

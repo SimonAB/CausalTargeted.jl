@@ -242,7 +242,12 @@ cluster-robust sandwich covariance), a common schedule, and numeric history
 covariates (`LogisticObservation` handles missing history covariates via mean
 imputation plus a missingness indicator). `CausalDynamics.joint_uncertainty`
 converts a [`LongitudinalPPIResult`](@ref) for downstream uncertainty
-propagation.
+propagation. With `retain = :influence`, the rows represent independent
+subjects or, when clustered, the sum of subject contributions in each
+cluster. Rescaling preserves the fitted sandwich and any degrees-of-freedom
+correction. An empty acquisition numerator withholds inference in either
+representation. The reason appears in `metadata.diagnostics.inference_status`.
+
 Supply one prediction per visit, valid under every mask used. In particular,
 avoid training on the analysis cohort or using a masked outcome to construct
 its own prediction. The implementation cannot infer the provenance of a column.

@@ -35,6 +35,13 @@ using Statistics
             allocation_probs = (0.3, 0.6))
         res_blk = run_partial_interference(df, :y, :a, [:x]; cluster = :cluster,
             blocks = :block, allocation_probs = (0.3, 0.6))
+        for mode in (:covariance, :influence)
+            u = joint_uncertainty_from_partial_interference(res_blk; retain = mode)
+            v = [1., 0., 1., -1., 0.]
+            @test abs(dot(v, u.covariance * v)) < 1e-14
+            @test sqrt(u.covariance[1, 1]) ≈ res_blk.direct_alpha1.se
+            mode === :influence && @test u.ids == res_blk.cluster_ids
+        end
         @test res_blk.n_blocks == B
         @test res_blk.direct_alpha1.df == K - B
         @test res_unb.direct_alpha1.df == K - 1
@@ -51,6 +58,61 @@ using Statistics
 
         @test_throws ArgumentError run_partial_interference(df, :y, :a; cluster = :cluster,
             allocation = :targeted)
+    end
+
+    @testset "Enumerated assignments under trait targeting" begin
+        df = DataFrame(cluster = repeat(1:40, inner = 2),
+                       a = repeat([0, 0, 0, 1, 1, 0, 1, 1], 10),
+                       score = repeat([0., 1.], 40))
+        df.y = copy(df.score)
+        targeted(strength) = run_partial_interference(df, :y, :a;
+            cluster = :cluster, allocation = :targeted, target_scores = :score,
+            target_strength = strength, allocation_probs = (0.3, 0.6))
+        null_fit = targeted(1.0)
+        for e in (:direct_alpha0, :direct_alpha1, :indirect, :total, :overall)
+            @test abs(getproperty(null_fit, e).estimate) < 1e-12
+        end
+        for strength in (0., 10., 100., -100.), alpha in (1e-10, 0.01, 0.95, 1 - 1e-10)
+            p = CausalTargeted._solve_targeted_probs([0., 1.], alpha, strength, 1e-3)
+            @test mean(p) ≈ alpha atol = 2e-15 rtol = 1e-13
+            @test all(x -> 0 < x < 1, p)
+            # Integrate the actual assignment count and the trait-weighted
+            # count over all four possible joint assignments.
+            law = [(1-p[1]) * (1-p[2]), (1-p[1]) * p[2], p[1] * (1-p[2]), p[1] * p[2]]
+            @test dot(law, [0., 0.5, 0.5, 1.]) ≈ alpha atol = 2e-15
+        end
+        edge = (1e-7, 1 - 1e-7)
+        extreme(strength) = run_partial_interference(df, :y, :a;
+            cluster = :cluster, allocation = :targeted, target_scores = :score,
+            target_strength = strength, allocation_probs = edge)
+        sharp = extreme(100.)
+        @test abs(sharp.total.estimate) < 1e-12
+        @test abs(sharp.overall.estimate) < 1e-12
+        peer = df.a[repeat([2, 1], 40) .+ repeat(0:2:78, inner = 2)]
+        df.y .+= 2 .* df.a .+ 3 .* peer
+        fit = targeted(1.0)
+        @test fit.direct_alpha1.estimate ≈ 2
+        @test fit.indirect.estimate ≈ 0.9
+        @test fit.total.estimate ≈ 2.9
+        @test fit.overall.estimate ≈ 1.5
+        tilted = extreme(100.)
+        @test tilted.direct_alpha1.estimate ≈ 2
+        @test tilted.indirect.estimate ≈ 3 * (edge[2] - edge[1])
+        @test tilted.overall.estimate ≈ 5 * (edge[2] - edge[1])
+        for effect in (:direct_alpha1, :indirect, :total, :overall)
+            component = getproperty(tilted, effect)
+            @test all(isfinite, component.cluster_ic)
+            @test component.se ≈ std(component.cluster_ic) / sqrt(tilted.K)
+        end
+        edge_uniform = extreme(0.)
+        edge_bernoulli = run_partial_interference(df, :y, :a;
+            cluster = :cluster, allocation_probs = edge)
+        @test edge_uniform.direct_alpha1.cluster_ic ≈ edge_bernoulli.direct_alpha1.cluster_ic
+        @test edge_uniform.indirect.cluster_ic ≈ edge_bernoulli.indirect.cluster_ic
+        uniform = targeted(0.0)
+        bernoulli = run_partial_interference(df, :y, :a;
+            cluster = :cluster, allocation_probs = (0.3, 0.6))
+        @test uniform.total.cluster_ic ≈ bernoulli.total.cluster_ic atol = 1e-12
     end
 
     @testset "2. Bayesian cluster hurdle: joint multi-arm contrasts (bayesian_arm_contrasts)" begin
@@ -132,6 +194,36 @@ using Statistics
         @test isapprox(sqrt(ju_lmtp.covariance[1, 1]), r_ss.se; rtol = 1e-10)
         diff_arms = contrast_uncertainty(ju_lmtp, (SS_vs_R = 1.0, SC_vs_R = -1.0); label = :SS_vs_SC)
         @test isfinite(diff_arms.covariance[1, 1]) && diff_arms.covariance[1, 1] >= 0
+
+        sums = [sum(r.ic[r.cluster .== g]) for g in unique(cl), r in (r_ss, r_sc)]
+        expected = sums' * sums * (12 / 11) / n^2
+        @test ju_lmtp.covariance ≈ expected
+        perm = reverse(1:n)
+        swapped = merge(r_sc, (; cluster = cl[perm], ic = r_sc.ic[perm]))
+        retained = joint_uncertainty_from_lmtp_contrast([r_ss, swapped]; retain = :influence)
+        @test retained.covariance ≈ expected
+        @test retained.ids == unique(cl)
+        @test retained.metadata.context.unit === :cluster
+        bad = merge(r_sc, (; cluster = cl .+ 1))
+        @test joint_uncertainty_from_lmtp_contrast([r_ss, bad]).status === :unavailable
+        relabel(r) = merge(r, (; cluster = string.("site-", r.cluster)))
+        @test joint_uncertainty_from_lmtp_contrast(relabel.([r_ss, r_sc])).covariance ≈ expected
+        # The finite-cluster correction uses the subject count of each fit,
+        # even when sites have unequal numbers of observed members.
+        unequal = (; covariance_kind = :cluster, estimate = 1.0, se = sqrt(14 * 1.5 / 16),
+                     cluster = [:a, :a, :b, :c], ic = [2., 1., -1., -2.])
+        uj = joint_uncertainty_from_lmtp_contrast([unequal, unequal])
+        @test uj.covariance ≈ fill(unequal.se^2, 2, 2)
+        df.id = string.("subject-", 1:n)
+        identical = run_discrete_lmtp_contrast(df, :arm, :y;
+            arm_hi = "SS", arm_ref = "SS", levels = ["R", "SS", "SC"], unit_id = :id)
+        @test identical.unit_ids == df.id
+        @test joint_uncertainty_from_lmtp_contrast([identical, identical]).covariance == zeros(2, 2)
+        fake = (; estimate = 1.0, se = 0.2, ic = [-0.2, 0.2])
+        @test joint_uncertainty_from_lmtp_contrast([fake, fake]).status === :unavailable
+        named = merge(fake, (; unit_ids = ["a", "b"]))
+        reversed = merge(fake, (; unit_ids = ["b", "a"], ic = reverse(fake.ic)))
+        @test joint_uncertainty_from_lmtp_contrast([named, reversed]).covariance ≈ fill(0.04, 2, 2)
 
         # Partial interference bridge
         df_pi = DataFrame(;

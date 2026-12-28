@@ -34,11 +34,11 @@ end
         context=nothing, retain=:covariance, labels=nothing) -> CausalDynamics.JointUncertainty
 
 Convert a [`LongitudinalPPIResult`](@ref) into a `CausalDynamics.JointUncertainty`
-object preserving the joint parameter estimates and covariance (or subject-level
+object preserving the joint parameter estimates and covariance (or independent-unit
 influence matrix when `retain = :influence`).
 
 `retain` may be `:covariance` (default, analytical covariance matrix),
-`:influence` (retains `fit.ic` rows with `source = :influence`), or `:none`.
+`:influence` (sums scores within clusters and applies the fitted correction), or `:none`.
 """
 function CausalDynamics.joint_uncertainty(
     fit::LongitudinalPPIResult;
@@ -54,14 +54,18 @@ function CausalDynamics.joint_uncertainty(
         throw(ArgumentError("retain must be :covariance, :influence, :none, or Bool; got :$retain"))
     end
     lbls = labels === nothing ? _ppi_default_labels(fit) : collect(Symbol, labels)
-    base_ctx = (; population = :full_data_target, conditioning = :sequential_mar, unit = :subject)
-    ctx = context === nothing ? base_ctx : merge(base_ctx, context)
+    clustered = fit.diagnostics.covariance_kind === :cluster
+    unit = clustered ? :cluster : :subject
+    base_ctx = (; population = :full_data_target, conditioning = :sequential_mar, unit)
+    ctx = context === nothing ? base_ctx : merge(base_ctx, context, (; unit))
+    inference_status = get(fit.diagnostics, :inference_status, :available)
 
     p = length(fit.estimate)
     est_ok = length(lbls) == p && all(isfinite, fit.estimate)
     cov_ok = size(fit.covariance) == (p, p) && all(isfinite, fit.covariance)
     ic_ok = size(fit.ic, 2) == p && size(fit.ic, 1) >= 2 && all(isfinite, fit.ic)
     diag = (;
+        inference_status,
         method = fit.method,
         correction = fit.diagnostics.correction,
         level = fit.diagnostics.level,
@@ -69,28 +73,26 @@ function CausalDynamics.joint_uncertainty(
         target = typeof(fit.spec.target),
     )
 
-    if retain_mode === :influence
-        if !est_ok || !ic_ok
-            return CausalDynamics.joint_uncertainty(
-                lbls, fit.estimate;
-                kind = :sampling, context = ctx, covariance = nothing,
-                status = :unavailable, diagnostics = diag,
-            )
-        end
-        n = size(fit.ic, 1)
-        return CausalDynamics.joint_uncertainty(
-            lbls, fit.estimate;
-            kind = :sampling, context = ctx, source = :influence,
-            rows = fit.ic, ids = collect(1:n), retain = true,
-            status = :available, diagnostics = diag,
-        )
-    end
-
-    if !est_ok || !cov_ok
+    if inference_status !== :available || !all(isfinite, fit.se) || !est_ok ||
+       !cov_ok || (retain_mode === :influence && !ic_ok)
         return CausalDynamics.joint_uncertainty(
             lbls, fit.estimate;
             kind = :sampling, context = ctx, covariance = nothing,
             status = :unavailable, diagnostics = diag,
+        )
+    end
+    if retain_mode === :influence
+        n = size(fit.ic, 1)
+        contributions, ids = clustered ?
+            _ppi_cluster_sums(fit.ic, fit.diagnostics.cluster_ids) : (fit.ic, collect(1:n))
+        g = length(ids)
+        # The fitted sandwich uses uncentred sums divided by subject count.
+        scale = sqrt(g * (g - 1) * fit.diagnostics.variance_scale) / n
+        return CausalDynamics.joint_uncertainty(
+            lbls, fit.estimate;
+            kind = :sampling, context = ctx, source = :influence, center = false,
+            rows = contributions .* scale, ids = ids, retain = true,
+            status = :available, diagnostics = diag,
         )
     end
     Σ = Matrix{Float64}(Symmetric(0.5 .* (fit.covariance .+ fit.covariance')))
@@ -301,9 +303,10 @@ end
         context=NamedTuple(), retain=:covariance) -> CausalDynamics.JointUncertainty
 
 Convert a single `run_discrete_lmtp_contrast` result (or a vector of aligned
-results) into a `CausalDynamics.JointUncertainty` object. When multiple results
-share aligned cluster/unit influence curves (`res.hi.eif` / `res.ref.eif`),
-cross-contrast covariance is estimated directly from the aligned ICs.
+results) into a `CausalDynamics.JointUncertainty` object. Clustered results are aligned by cluster identifier after summing the
+influence curves within each cluster. For independent observations, pass
+`unit_id` to each fit. Missing or incompatible identifiers withhold joint
+inference across contrasts.
 """
 function joint_uncertainty_from_lmtp_contrast(
     res;
@@ -314,18 +317,21 @@ function joint_uncertainty_from_lmtp_contrast(
 )
     results = res isa AbstractVector ? collect(res) : [res]
     m = length(results)
+    m > 0 || throw(ArgumentError("at least one contrast is required"))
     lbls = labels === nothing ?
         (m == 1 ? [label] : [Symbol(label, "_", j) for j in 1:m]) :
         collect(Symbol, labels)
     length(lbls) == m || throw(ArgumentError("labels length must match number of contrasts"))
-    base_ctx = (; population = :target_cohort, conditioning = :lmtp_discrete_contrast, unit = :observation)
-    ctx = merge(base_ctx, context)
+    clustered = get(first(results), :covariance_kind, :unit) === :cluster
+    unit = clustered ? :cluster : :observation
+    base_ctx = (; population = :target_cohort, conditioning = :lmtp_discrete_contrast, unit)
+    ctx = merge(base_ctx, context, (; unit))
 
     ests = Float64[Float64(r.estimate) for r in results]
     ses = Float64[Float64(r.se) for r in results]
     statuses = [hasproperty(r, :inference_status) ? Symbol(r.inference_status) : :available for r in results]
     ok_all = all(isfinite, ests) && all(s -> isfinite(s) && s >= 0, ses) &&
-        all(st -> st in (:available, :ok, :asymptotic, :cluster_robust), statuses)
+        all(st -> st in (:available, :ok, :asymptotic, :cluster_robust, :trivial), statuses)
     diag = (; statuses = statuses, n_contrasts = m)
 
     if !ok_all
@@ -336,67 +342,56 @@ function joint_uncertainty_from_lmtp_contrast(
         )
     end
 
-    # Extract aligned IC vectors (`r.ic` or `r.hi.ic .- r.ref.ic`) if available and equal length
-    ics = Vector{Vector{Float64}}()
-    ic_ok = true
-    n_ic = -1
-    for r in results
-        d = if hasproperty(r, :ic) && length(r.ic) >= 2 && all(isfinite, r.ic)
-            Float64.(r.ic)
-        elseif hasproperty(r, :hi) && hasproperty(r, :ref) &&
-               hasproperty(r.hi, :ic) && hasproperty(r.ref, :ic) &&
-               length(r.hi.ic) == length(r.ref.ic) && length(r.hi.ic) >= 2
-            Float64.(r.hi.ic) .- Float64.(r.ref.ic)
-        else
-            nothing
-        end
-        if d === nothing
-            ic_ok = false
-            break
-        end
-        if n_ic == -1
-            n_ic = length(d)
-        elseif length(d) != n_ic
-            ic_ok = false
-            break
-        end
-        push!(ics, d .- mean(d))
-    end
-
-    if ic_ok && retain === :influence
-        M_ic = reduce(hcat, ics)
+    unavailable(reason) = CausalDynamics.joint_uncertainty(
+        lbls, ests; kind = :sampling, context = ctx, status = :unavailable,
+        diagnostics = merge(diag, (; reason)),
+    )
+    if m == 1 && retain !== :influence
         return CausalDynamics.joint_uncertainty(
-            lbls, ests;
-            kind = :sampling, context = ctx, source = :influence,
-            rows = M_ic, ids = collect(1:n_ic), retain = true,
-            status = :available, diagnostics = diag,
+            lbls, ests; kind = :sampling, context = ctx, covariance = reshape(ses .^ 2, 1, 1),
+            diagnostics = diag,
         )
     end
 
-    Σ = Matrix{Float64}(I, m, m)
-    if ic_ok && m > 1
-        M_ic = reduce(hcat, ics)
-        C_raw = cov(M_ic; dims = 1)
-        # Rescale correlation matrix by reported SEs (preserves cluster-robust SEs!)
-        for i in 1:m, j in 1:m
-            if i == j
-                Σ[i, i] = ses[i]^2
-            else
-                denom = sqrt(max(C_raw[i, i] * C_raw[j, j], 0.0))
-                ρ = denom > 0 ? clamp(C_raw[i, j] / denom, -1.0, 1.0) : 0.0
-                Σ[i, j] = ρ * ses[i] * ses[j]
-            end
+    ids = nothing
+    columns = Vector{Float64}[]
+    for r in results
+        (get(r, :covariance_kind, :unit) === :cluster) == clustered ||
+            return unavailable(:incompatible_units)
+        ic = get(r, :ic, nothing)
+        ic === nothing && return unavailable(:missing_influence)
+        n = length(ic)
+        n >= 2 && all(isfinite, ic) || return unavailable(:invalid_influence)
+        keys = clustered ? get(r, :cluster, nothing) : get(r, :unit_ids, nothing)
+        if keys === nothing
+            m == 1 && !clustered || return unavailable(:missing_ids)
+            keys = collect(1:n)
         end
-    else
-        for i in 1:m
-            Σ[i, i] = ses[i]^2
+        length(keys) == n && !any(ismissing, keys) && !any(isnothing, keys) ||
+            return unavailable(:invalid_ids)
+        sums = Dict{Any, Float64}()
+        for (key, score) in zip(keys, ic)
+            sums[key] = get(sums, key, 0.0) + score
         end
+        ids === nothing && (ids = unique(keys))
+        g = length(ids)
+        g >= 2 && length(sums) == g && all(haskey(sums, id) for id in ids) ||
+            return unavailable(:unaligned_ids)
+        !clustered && n != g && return unavailable(:duplicate_ids)
+        # Match _discrete_influence_interval: uncentred cluster totals
+        # with G/(G-1), or sample covariance of independent observations.
+        column = Float64[sums[id] for id in ids]
+        if clustered
+            column .*= g / n
+        else
+            column .-= mean(column)
+        end
+        push!(columns, column)
     end
-    Σ = Matrix{Float64}(Symmetric(0.5 .* (Σ .+ Σ')))
     return CausalDynamics.joint_uncertainty(
-        lbls, ests;
-        kind = :sampling, context = ctx, covariance = Σ,
-        status = :available, diagnostics = diag,
+        lbls, ests; kind = :sampling, context = ctx, source = :influence,
+        rows = reduce(hcat, columns), ids = ids, retain = retain === :influence,
+        center = false, diagnostics = diag,
     )
 end
 
@@ -452,29 +447,22 @@ function joint_uncertainty_from_partial_interference(
         )
     end
 
-    if retain === :influence
-        return CausalDynamics.joint_uncertainty(
-            lbls, ests;
-            kind = :sampling, context = ctx, source = :influence,
-            rows = ic_mat, ids = collect(1:K), retain = true,
-            status = :available, diagnostics = diag,
-        )
-    end
-
-    Σ = (ic_mat' * ic_mat) ./ (K * (K - 1))
-    # Rescale diagonal if blocked variance was used on individual effects
-    for (j, e) in enumerate(lbls)
-        se_j = Float64(getproperty(res, e).se)
-        if isfinite(se_j) && se_j >= 0 && Σ[j, j] > 0
-            scale = se_j / sqrt(Σ[j, j])
-            Σ[j, :] .*= scale
-            Σ[:, j] .*= scale
+    if res.n_blocks > 0
+        # Each block contributes b/(b-1) times its centred cross-product
+        # divided by K². A singleton contributes zero as in the fitted SE.
+        for group in res.block_groups
+            b = length(group)
+            block = view(ic_mat, group, :)
+            block .-= mean(block; dims = 1)
+            if b > 1
+                block .*= sqrt((b / (b - 1)) * ((K - 1) / K))
+            end
         end
     end
-    Σ = Matrix{Float64}(Symmetric(0.5 .* (Σ .+ Σ')))
     return CausalDynamics.joint_uncertainty(
         lbls, ests;
-        kind = :sampling, context = ctx, covariance = Σ,
-        status = :available, diagnostics = diag,
+        kind = :sampling, context = ctx, source = :influence,
+        rows = ic_mat, ids = res.cluster_ids, retain = retain === :influence,
+        center = false, diagnostics = diag,
     )
 end

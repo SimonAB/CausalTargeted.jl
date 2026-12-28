@@ -4,6 +4,7 @@ using CausalTargeted
 using DataFrames
 using LinearAlgebra
 using StableRNGs
+using Statistics
 
 @testset "Issue #39: CausalTargeted trajectory rollout adapters" begin
     rng = StableRNG(3910)
@@ -31,6 +32,25 @@ using StableRNGs
             fit_g, df[1:32, :], [:control => 0.0, :treated => 1.0];
             horizon = 3, state_col = :Y, lag_col = :lag_Y, n_draws = 150, rng = StableRNG(3911),
         )
+        @test roll_g.metadata.shared_exogenous_draws
+        @test roll_g.metadata.innovation_schedule === :unit_mechanism
+        baseline = df[1:32, :]
+        design = CausalTargeted._rollout_design(fit_g, baseline, :lag_Y, baseline.Y)
+        for arm in (0.0, 1.0, 0.0)
+            lag = randn(rng, nrow(baseline))
+            expected = CausalTargeted._arm_design_matrix(fit_g, transform(baseline, :Y => (_ -> lag) => :lag_Y), arm)
+            @test design(lag, arm) == expected
+        end
+        # At constant predictors, differencing cancels the persistent site intercept.
+        repeated = simulate_counterfactual_trajectories(fit_g, df[1:1, :], (a = 0.0, b = 0.0);
+            horizon = 2, n_draws = 4000, rng = StableRNG(3981))
+        visits = repeated.trajectories[:a].rows[:, 2:3]
+        @test visits == repeated.trajectories[:b].rows[:, 2:3]
+        @test all(iszero, repeated.contrasts[:b_vs_a].rows)
+        @test var(visits[:, 2] - visits[:, 1]) ≈ 2 * fit_g.residual_scale / (fit_g.residual_shape - 1) rtol=0.1
+        failed = fit_bayesian_cluster_gcomp(df, :Y, :A, [:W, :lag_Y]; cluster = :cluster, prior = prior_g, maxiter = 1)
+        @test_throws ArgumentError posterior_predictive(failed, baseline)
+        @test_throws ArgumentError simulate_counterfactual_trajectories(failed, baseline, (a = 0.0,); horizon = 1)
         @test roll_g isa CounterfactualTrajectoryRollout
         @test roll_g.summary.contrast_means[:treated_vs_control][1] == 0.0
         @test roll_g.summary.contrast_means[:treated_vs_control][end] < -0.5
@@ -61,8 +81,35 @@ using StableRNGs
             fit_h, df_h[1:32, :], [:R => "R", :SC => "SC"];
             horizon = 3, state_col = :Y, lag_col = :lag_Y, n_draws = 120, rng = StableRNG(3913),
         )
+        counts = copy(df_h)
+        counts.Y = round.(Int, counts.Y)
+        count_prior = ClusterHurdlePrior(presence = prior_h.presence,
+            intensity = ClusterCountPrior(mean = zeros(4), covariance = 4.0 * Matrix{Float64}(I, 4, 4),
+                cluster_shape = 2.5, cluster_scale = 0.5, log_dispersion_mean = 0.0, log_dispersion_sd = 1.5))
+        for family in (:poisson, :nb2)
+            fit = fit_bayesian_cluster_hurdle(counts, :Y, :arm, [:W, :lag_Y];
+                cluster = :cluster, prior = count_prior, family)
+            run = simulate_counterfactual_trajectories(fit, counts[1:1, :], (a = "R", b = "R");
+                horizon = 2, n_draws = 200, lag_col = :lag_Y, rng = StableRNG(3914))
+            draws = run.trajectories[:a].rows
+            @test draws == run.trajectories[:b].rows
+            @test all(x -> isinteger(x) && x >= 0, draws)
+            @test any(>(1), draws[:, 2])
+        end
         @test roll_h isa CounterfactualTrajectoryRollout
         @test roll_h.summary.contrast_means[:SC_vs_R][1] == 0.0
         @test roll_h.summary.contrast_means[:SC_vs_R][end] < 0.0
+    end
+end
+
+
+@testset "Conditional positive count quantiles" begin
+    for (family, θ, p0, p1) in ((:poisson, 1.0, exp(-2), 2exp(-2)),
+                                 (:nb2, 1.0, 1/3, 2/9), (:nb2, 2.0, 1/4, 1/4))
+        draws = [CausalTargeted._rollout_positive_count(family, 2.0, θ, (i - 0.5)/5000) for i in 1:5000]
+        @test all(x -> isinteger(x) && x >= 1, draws)
+        @test issorted(draws)
+        @test mean(draws) ≈ 2 / (1 - p0) atol=0.005
+        @test mean(draws .> 1) ≈ 1 - p1 / (1 - p0) atol=0.0002
     end
 end
