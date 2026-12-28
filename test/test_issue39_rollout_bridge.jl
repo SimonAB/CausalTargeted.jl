@@ -38,7 +38,7 @@ using Statistics
         design = CausalTargeted._rollout_design(fit_g, baseline, :lag_Y, baseline.Y)
         for arm in (0.0, 1.0, 0.0)
             lag = randn(rng, nrow(baseline))
-            expected = CausalTargeted._arm_design_matrix(fit_g, transform(baseline, :Y => (_ -> lag) => :lag_Y), arm)
+            expected = CausalTargeted._arm_design_matrix(fit_g, DataFrames.transform(baseline, :Y => (_ -> lag) => :lag_Y), arm)
             @test design(lag, arm) == expected
         end
         # At constant predictors, differencing cancels the persistent site intercept.
