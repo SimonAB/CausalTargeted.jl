@@ -213,6 +213,13 @@ Compute PSIS-weighted posterior summary and Pareto-``\\hat{k}`` diagnostics.
 psis_weighted_summary(args...; kwargs...) =
     CausalTargeted._psis_weighted_summary(args...; kwargs...)
 
+"""
+    psis_backend(backend::Symbol = :builtin)
+
+Resolve the PSIS smoother backend (`:builtin` or `:psisjl`).
+"""
+psis_backend(backend::Symbol = :builtin) = CausalTargeted._psis_backend(backend)
+
 # ---------------------------------------------------------------------------
 # Internal mediation synthetic DGPs
 # ---------------------------------------------------------------------------
@@ -258,7 +265,7 @@ export parallel_delta_jobs, rng_base_seed, job_rng
 export FrozenAffineDesignTransform, detect_intercept_column, freeze_affine_transform
 export apply_affine_transform, transform_prior, cluster_sufficient_stats
 export structured_vi_hierarchical_gaussian, untransform_block_state
-export cluster_log_importance_ratios, psis_weighted_summary
+export cluster_log_importance_ratios, psis_weighted_summary, psis_backend
 export simulate_mediation, simulate_continuous_mtp_mediation
 export simulate_intermediate_confounding_mediation
 
