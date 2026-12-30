@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="referrer" content="no-referrer"/><title>Worked examples · CausalTargeted.jl</title><meta name="title" content="Worked examples · CausalTargeted.jl"/><meta property="og:title" content="Worked examples · CausalTargeted.jl"/><meta property="twitter:title" content="Worked examples · CausalTargeted.jl"/><meta name="description" content="Documentation for CausalTargeted.jl."/><meta property="og:description" content="Documentation for CausalTargeted.jl."/><meta property="twitter:description" content="Documentation for CausalTargeted.jl."/><meta property="og:url" content="https://simonab.github.io/CausalTargeted.jl/getting-started/"/><meta property="twitter:url" content="https://simonab.github.io/CausalTargeted.jl/getting-started/"/><link rel="canonical" href="https://simonab.github.io/CausalTargeted.jl/getting-started/"/><script data-outdated-warner src="../assets/warner.js"></script><link href="https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.63.2/juliamono.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/fontawesome.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/solid.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/brands.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" rel="stylesheet" type="text/css"/><script>documenterBaseURL=".."</script><script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js" data-main="../assets/documenter.js"></script><script src="../search_index.js"></script><script src="../siteinfo.js"></script><script src="../../versions.js"></script><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/catppuccin-mocha.css" data-theme-name="catppuccin-mocha"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/catppuccin-macchiato.css" data-theme-name="catppuccin-macchiato"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/catppuccin-frappe.css" data-theme-name="catppuccin-frappe"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/catppuccin-latte.css" data-theme-name="catppuccin-latte"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/documenter-dark.css" data-theme-name="documenter-dark" data-theme-primary-dark/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/documenter-light.css" data-theme-name="documenter-light" data-theme-primary/><script src="../assets/themeswap.js"></script><link href="../assets/cdcs.css" rel="stylesheet" type="text/css"/></head><body><div id="documenter"><nav class="docs-sidebar"><a class="docs-logo" href="../"><img src="../assets/logo.svg" alt="CausalTargeted.jl logo"/></a><div class="docs-package-name"><span class="docs-autofit"><a href="../">CausalTargeted.jl</a></span></div><button class="docs-search-query input is-rounded is-small is-clickable my-2 mx-auto py-1 px-2" id="documenter-search-query">Search docs (Ctrl + /)</button><ul class="docs-menu"><li><a class="tocitem" href="../">Home</a></li><li><a class="tocitem" href="../orientation/">Choosing an approach</a></li><li class="is-active"><a class="tocitem" href>Worked examples</a><ul class="internal"><li><a class="tocitem" href="#Reading-these-examples"><span>Reading these examples</span></a></li><li><a class="tocitem" href="#1.-Identify,-then-estimate-a-δ-grid-(LMTP)"><span>1. Identify, then estimate a δ-grid (LMTP)</span></a></li><li><a class="tocitem" href="#2.-Typed-plan-(execute_estimand)"><span>2. Typed plan (<code>execute_estimand</code>)</span></a></li><li><a class="tocitem" href="#3.-Interventional-mediation-(CausalMediation)"><span>3. Interventional mediation (CausalMediation)</span></a></li><li><a class="tocitem" href="#4.-Sequential-LMTP"><span>4. Sequential LMTP</span></a></li><li><a class="tocitem" href="#5.-Missing-outcome-(Observable-policies)"><span>5. Missing outcome (Observable policies)</span></a></li><li><a class="tocitem" href="#6.-Positivity-and-sensitivity-audit"><span>6. Positivity and sensitivity audit</span></a></li><li><a class="tocitem" href="#7.-G-computation-plug-in-(comparison)"><span>7. G-computation plug-in (comparison)</span></a></li><li><a class="tocitem" href="#8.-Repeated-outcomes-under-a-static-treatment"><span>8. Repeated outcomes under a static treatment</span></a></li><li><a class="tocitem" href="#9.-Discrete-and-categorical-treatments"><span>9. Discrete and categorical treatments</span></a></li><li><a class="tocitem" href="#10.-Two-part-/-hurdle-biological-outcomes"><span>10. Two-part / hurdle biological outcomes</span></a></li><li><a class="tocitem" href="#11.-Discrete-time-survival-(run_survival_lmtp)"><span>11. Discrete-time survival (<code>run_survival_lmtp</code>)</span></a></li><li><a class="tocitem" href="#12.-Multiplicative-and-threshold-shift-policies"><span>12. Multiplicative and threshold shift policies</span></a></li><li><a class="tocitem" href="#13.-Hierarchical-Bayesian-g-computation-(clustered-units)"><span>13. Hierarchical Bayesian g-computation (clustered units)</span></a></li><li><a class="tocitem" href="#Next-steps"><span>Next steps</span></a></li></ul></li><li><span class="tocitem">Tutorials</span><ul><li><a class="tocitem" href="../tutorial-policy/">Estimate a continuous exposure shift</a></li><li><a class="tocitem" href="../tutorial-observation/">Incomplete &amp; irregular follow-up</a></li><li><a class="tocitem" href="../tutorial-event-time/">Treatment policies with event-time outcomes</a></li><li><a class="tocitem" href="../tutorial-designs/">Effects across cohorts, clusters and populations</a></li><li><a class="tocitem" href="../ppi/">Longitudinal prediction-powered inference</a></li></ul></li><li><span class="tocitem">Guides</span><ul><li><a class="tocitem" href="../methods/">Methods &amp; estimators</a></li><li><a class="tocitem" href="../continuous_policies/">Continuous shift &amp; tilting</a></li><li><a class="tocitem" href="../bayesian/">Bayesian Gaussian &amp; cluster</a></li><li><a class="tocitem" href="../bayesian_logistic/">Bayesian logistic (RxInfer)</a></li><li><a class="tocitem" href="../spatial_confounding/">Spatial confounding</a></li><li><a class="tocitem" href="../missingness/">Missingness</a></li><li><a class="tocitem" href="../small_n/">Small-n checklist</a></li></ul></li><li><span class="tocitem">API Reference</span><ul><li><a class="tocitem" href="../api/">Overview</a></li><li><a class="tocitem" href="../api/lmtp/">LMTP, sequential &amp; survival</a></li><li><a class="tocitem" href="../api/discrete_msm/">Discrete, hurdle, MSM, DiD &amp; spatial</a></li><li><a class="tocitem" href="../api/gcomp_bayesian/">Parametric &amp; Bayesian g-comp</a></li><li><a class="tocitem" href="../api/super_learner/">Super Learner &amp; schemas</a></li><li><a class="tocitem" href="../api/diagnostics_missingness/">Missingness &amp; diagnostics</a></li><li><a class="tocitem" href="../api/planning_plotting/">Planning, certificates &amp; plotting</a></li><li><a class="tocitem" href="../api/causal_designs/">Instruments, front-door, proximal &amp; interference</a></li></ul></li><li><span class="tocitem">Architecture &amp; Validation</span><ul><li><a class="tocitem" href="../comparison/">Ecosystem comparison</a></li><li><a class="tocitem" href="../stress_validation/">Stress validation</a></li></ul></li><li><a class="tocitem" href="../showcases/">Case Studies</a></li><li><a class="tocitem" href="../references/">References</a></li></ul><div class="docs-version-selector field has-addons"><div class="control"><span class="docs-label button is-static is-size-7">Version</span></div><div class="docs-selector control is-expanded"><div class="select is-fullwidth is-size-7"><select id="documenter-version-selector"></select></div></div></div></nav><div class="docs-main"><header class="docs-navbar"><a class="docs-sidebar-button docs-navbar-link fa-solid fa-bars is-hidden-desktop" id="documenter-sidebar-button" href="#"></a><nav class="breadcrumb"><ul class="is-hidden-mobile"><li class="is-active"><a href>Worked examples</a></li></ul><ul class="is-hidden-tablet"><li class="is-active"><a href>Worked examples</a></li></ul></nav><div class="docs-right"><a class="docs-navbar-link" href="https://github.com/SimonAB/CausalTargeted.jl" title="View the repository on GitHub"><span class="docs-icon fa-brands"></span><span class="docs-label is-hidden-touch">GitHub</span></a><a class="docs-navbar-link" href="https://github.com/SimonAB/CausalTargeted.jl/blob/main/docs/src/getting-started.md" title="Edit source on GitHub"><span class="docs-icon fa-solid"></span></a><a class="docs-settings-button docs-navbar-link fa-solid fa-gear" id="documenter-settings-button" href="#" title="Settings"></a><a class="docs-article-toggle-button fa-solid fa-chevron-up" id="documenter-article-toggle-button" href="javascript:;" title="Collapse all docstrings"></a></div></header><article class="content" id="documenter-page"><h1 id="Getting-started"><a class="docs-heading-anchor" href="#Getting-started">Getting started</a><a id="Getting-started-1"></a><a class="docs-heading-anchor-permalink" href="#Getting-started" title="Permalink"></a></h1><p>CausalTargeted estimates LMTP and related interventional targets once <a href="https://github.com/SimonAB/CausalDynamics.jl">CausalDynamics.jl</a> has supplied a graph and adjustment set. The walk-throughs below run end to end in Documenter (synthetic data, small folds) so you can copy the pattern onto cohort tables.</p><p>Install from General, or develop a local clone:</p><pre><code class="language-julia hljs">using Pkg
+Pkg.add(&quot;CausalTargeted&quot;)  # resolves CausalDynamics from General
+# Pkg.develop(path=&quot;&lt;path-to-local-clone&gt;&quot;)  # e.g. after git clone</code></pre><p>Load plotting backends when you want figures:</p><pre><code class="language-julia hljs">using CausalTargeted, CausalDynamics, DAGMakie, CairoMakie</code></pre><p>Mediation examples additionally need <code>using CausalMediation</code>.</p><p>Each walk-through below plots DAGs in the style of Cinelli, Forney &amp; Pearl (2024, <a href="https://doi.org/10.1177/00491241221099552">SMR</a>): a <strong>good-control triangle</strong> (<code>dagplot_confounding</code>) for total-effect identification, a <strong>full mediation DAG</strong> (with <code>M</code> on causal paths) for mediation identification, then the <strong>estimand path</strong> (<code>dagplot_chain</code> or <code>dagplot_mediation</code>) with <a href="https://simonab.github.io/DAGMakie.jl/dev/"><code>structural_edge_labels</code></a> on edges where needed. Custom <code>dagplot</code> layouts use <a href="https://simonab.github.io/DAGMakie.jl/dev/"><code>edge_routing</code></a> / <a href="https://simonab.github.io/DAGMakie.jl/dev/"><code>CurvedEdge</code></a> on skip chords (see CausalMediation <a href="https://simonab.github.io/CausalMediation.jl/dev/getting-started/">Getting started</a>).</p><p>Papers implemented in each section are named at the section opening; the full map is in <a href="../methods/">Methods</a> and <a href="../references/">References</a>.</p><h2 id="Reading-these-examples"><a class="docs-heading-anchor" href="#Reading-these-examples">Reading these examples</a><a id="Reading-these-examples-1"></a><a class="docs-heading-anchor-permalink" href="#Reading-these-examples" title="Permalink"></a></h2><p>For one analysis developed from the scientific question to its interpretation, begin with the <a href="../tutorial-policy/">continuous exposure shift</a>. This page is a collection of worked examples for consulting as the design or estimand changes. Each named example starts a separate analysis; variables reused between examples do not represent one continuing cohort.</p><ul><li><a href="#Getting-started">Getting started</a></li><li class="no-marker"><ul><li><a href="#Reading-these-examples">Reading these examples</a></li><li><a href="#1.-Identify,-then-estimate-a-δ-grid-(LMTP)">1. Identify, then estimate a δ-grid (LMTP)</a></li><li><a href="#2.-Typed-plan-(execute_estimand)">2. Typed plan (<code>execute_estimand</code>)</a></li><li><a href="#3.-Interventional-mediation-(CausalMediation)">3. Interventional mediation (CausalMediation)</a></li><li><a href="#4.-Sequential-LMTP">4. Sequential LMTP</a></li><li><a href="#5.-Missing-outcome-(Observable-policies)">5. Missing outcome (Observable policies)</a></li><li><a href="#6.-Positivity-and-sensitivity-audit">6. Positivity and sensitivity audit</a></li><li><a href="#7.-G-computation-plug-in-(comparison)">7. G-computation plug-in (comparison)</a></li><li><a href="#8.-Repeated-outcomes-under-a-static-treatment">8. Repeated outcomes under a static treatment</a></li><li><a href="#9.-Discrete-and-categorical-treatments">9. Discrete and categorical treatments</a></li><li><a href="#10.-Two-part-/-hurdle-biological-outcomes">10. Two-part / hurdle biological outcomes</a></li><li><a href="#11.-Discrete-time-survival-(run_survival_lmtp)">11. Discrete-time survival (<code>run_survival_lmtp</code>)</a></li><li><a href="#12.-Multiplicative-and-threshold-shift-policies">12. Multiplicative and threshold shift policies</a></li><li><a href="#13.-Hierarchical-Bayesian-g-computation-(clustered-units)">13. Hierarchical Bayesian g-computation (clustered units)</a></li><li><a href="#Next-steps">Next steps</a></li></ul></li></ul><h2 id="1.-Identify,-then-estimate-a-δ-grid-(LMTP)"><a class="docs-heading-anchor" href="#1.-Identify,-then-estimate-a-δ-grid-(LMTP)">1. Identify, then estimate a δ-grid (LMTP)</a><a id="1.-Identify,-then-estimate-a-δ-grid-(LMTP)-1"></a><a class="docs-heading-anchor-permalink" href="#1.-Identify,-then-estimate-a-δ-grid-(LMTP)" title="Permalink"></a></h2><p>Implements continuous MTP / LMTP point-treatment grids of Díaz et al. (2023, <a href="https://doi.org/10.1080/01621459.2021.1955691">JASA</a>), with stochastic-shift roots in Díaz &amp; van der Laan (2012, <a href="https://doi.org/10.1111/j.1541-0420.2011.01685.x">Biometrics</a>). R companion: Williams &amp; Díaz (2023, <a href="https://muse.jhu.edu/article/883479">Observational Studies</a>).</p><p><strong>Graph.</strong> Baseline confounding of a continuous exposure (<code>W → A → Y</code>, <code>W → Y</code>).</p><pre><code class="language-julia hljs">using CausalTargeted, CausalDynamics, DAGMakie, CairoMakie, StableRNGs</code></pre><pre><code class="language-julia hljs">g = @dag begin
+    W → A
+    W → Y
+    A → Y
+    exposure = A
+    outcome = Y
+end
+
+id = identify(g, TotalEffectQuery(:A, :Y))
+id.identifiable, id.adjustment, id.strategy</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(true, [:W], :backdoor)</code></pre><p><strong>Graph (identification).</strong> Good-control triangle: <code>W</code> is adjusted; paths carry no estimates.</p><pre><code class="language-julia hljs">fig, _, _ = dagplot_confounding([&quot;W&quot;, &quot;A&quot;, &quot;Y&quot;];
+    color_by = :adjustment,
+    exposure = 2,
+    outcome = 3,
+    adjustment = Set([1]),  # good control W (Cinelli et al. 2024)
+    title = &quot;Good control W (identification)&quot;,
+)
+fig</code></pre><img src="0aed744e.png" alt="Example block output" width="600" height="400"/><p><strong>Data and defaults.</strong> <code>recommend_run_options</code> picks folds and learners for the sample size; pass the kwargs into <code>run_lmtp_grid</code>.</p><pre><code class="language-julia hljs">df, truth = simulate_linear_mtp(200; rng = StableRNG(1))
+opts = recommend_run_options(size(df, 1); engine = :lmtp)
+δ = collect(-1.0:0.25:1.0)  # z-scale grid; default_deltas() uses -2:0.1:2
+
+grid = run_lmtp_grid(
+    df, :A, :Y;
+    baseline = [:W],
+    deltas = δ,
+    folds = opts.folds,
+    learners_outcome = opts.learners_outcome,
+    learners_trt = opts.learners_trt,
+    parallel = false,
+    positivity = opts.positivity,
+    simultaneous = false,
+    rng = StableRNG(2),
+)
+grid[:, [:delta, :est, :se]]</code></pre><div><div style = "float: left;"><span>9×3 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;"><table class = "data-frame" style = "margin-bottom: 6px;"><thead><tr class = "columnLabelRow"><th class = "stubheadLabel" style = "font-weight: bold; text-align: right;">Row</th><th style = "text-align: left;">delta</th><th style = "text-align: left;">est</th><th style = "text-align: left;">se</th></tr><tr class = "columnLabelRow"><th class = "stubheadLabel" style = "font-weight: bold; text-align: right;"></th><th title = "Float64" style = "text-align: left;">Float64</th><th title = "Float64" style = "text-align: left;">Float64</th><th title = "Float64" style = "text-align: left;">Float64</th></tr></thead><tbody><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">1</td><td style = "text-align: right;">-1.0</td><td style = "text-align: right;">-0.502879</td><td style = "text-align: right;">NaN</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">2</td><td style = "text-align: right;">-0.75</td><td style = "text-align: right;">-0.375569</td><td style = "text-align: right;">NaN</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">3</td><td style = "text-align: right;">-0.5</td><td style = "text-align: right;">-0.246681</td><td style = "text-align: right;">NaN</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">4</td><td style = "text-align: right;">-0.25</td><td style = "text-align: right;">-0.121983</td><td style = "text-align: right;">NaN</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">5</td><td style = "text-align: right;">0.0</td><td style = "text-align: right;">0.0</td><td style = "text-align: right;">0.0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">6</td><td style = "text-align: right;">0.25</td><td style = "text-align: right;">0.121261</td><td style = "text-align: right;">NaN</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">7</td><td style = "text-align: right;">0.5</td><td style = "text-align: right;">0.237855</td><td style = "text-align: right;">NaN</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">8</td><td style = "text-align: right;">0.75</td><td style = "text-align: right;">0.351011</td><td style = "text-align: right;">NaN</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">9</td><td style = "text-align: right;">1.0</td><td style = "text-align: right;">0.455583</td><td style = "text-align: right;">NaN</td></tr></tbody></table></div><p><strong>Certificate.</strong> Attach identification provenance before archiving results:</p><pre><code class="language-julia hljs">estimand = estimand_from_query(TotalEffectQuery(:A, :Y), [:W])
+cert = identification_certificate(id, :A, :Y; adjustment = [:W])
+meta = build_run_metadata(estimand, cert; folds = 2)
+meta.certificate.result.identifiable</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">true</code></pre><p><strong>Graph (total effect).</strong> Estimand path <code>A → Y</code> only (confounder omitted from the TE diagram).</p><pre><code class="language-julia hljs">using Graphs: edges, src, dst
+
+δ_show = 0.5
+te = only(grid[abs.(grid.delta .- δ_show) .&lt; 1e-8, :est])
+g_te, _ = chain_graph([&quot;A&quot;, &quot;Y&quot;])
+fig, _, _ = dagplot_chain([&quot;A&quot;, &quot;Y&quot;];
+    elabels = structural_edge_labels(g_te, [&quot;TE\n$(round(te; digits = 2))&quot;]),
+    elabels_fontsize = 13,
+    elabels_distance = 14,
+    elabels_rotation = 0,
+    title = &quot;Total effect (δ = $δ_show)&quot;,
+)
+fig</code></pre><img src="3415685a.png" alt="Example block output" width="600" height="400"/><p><strong>Figure.</strong> MTP point estimates (<code>plot_mtp_curve</code> needs CairoMakie). The default capped-weight fit reports unavailable inferential limits, so this example draws no uncertainty band:</p><pre><code class="language-julia hljs">using CausalTargeted, CairoMakie, StableRNGs
+
+df, _ = simulate_linear_mtp(200; rng = StableRNG(3))
+δ = collect(-1.0:0.2:1.0)
+grid = run_lmtp_grid(
+    df, :A, :Y;
+    baseline = [:W], deltas = δ,
+    folds = 2, parallel = false, simultaneous = false, rng = StableRNG(4),
+)
+fig, ax = plot_mtp_curve(grid; title = &quot;LMTP δ-grid (synthetic)&quot;)
+fig</code></pre><img src="f6dd7ff3.png" alt="Example block output" width="1020" height="540"/><p>Further detail: <a href="../methods/">Methods — LMTP</a> · <a href="../small_n/">Small-<em>n</em> checklist</a>.</p><p>For an unclamped, constant additive Gaussian shift, the direct contrast helper also offers an uncapped ratio route with EIF-based uncertainty. This route requires <code>density_ratio=:gaussian</code> and the same constant additive shift for both policy vectors:</p><pre><code class="language-julia hljs">using CausalTargeted, StableRNGs
+
+data, _ = simulate_linear_mtp(300; rng = StableRNG(14))
+a0 = copy(data.A)
+a1 = data.A .+ 0.5
+fit = lmtp_tmle_contrast(
+    data, :A, :Y, [:W], a1, a0, 3, StableRNG(15);
+    density_ratio = :gaussian,
+    weight_truncation = false,
+)
+(fit.estimate, fit.se, fit.inference_status)</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(0.2742893572880391, 0.011573664673835776, :available)</code></pre><p>The default keeps capped point estimates but marks their ordinary EIF intervals unavailable. The uncapped route removes the package-level ratio cap; learner-specific probability guards can still apply. Clamped policies and attenuated targeting do not acquire ordinary EIF coverage merely by returning finite numbers.</p><h2 id="2.-Typed-plan-(execute_estimand)"><a class="docs-heading-anchor" href="#2.-Typed-plan-(execute_estimand)">2. Typed plan (<code>execute_estimand</code>)</a><a id="2.-Typed-plan-(execute_estimand)-1"></a><a class="docs-heading-anchor-permalink" href="#2.-Typed-plan-(execute_estimand)" title="Permalink"></a></h2><p>When you already hold an <code>IdentificationResult</code>, <code>plan_mtp</code> / <code>execute_estimand</code> keep the certificate on the estimation path:</p><pre><code class="language-julia hljs">using CausalTargeted, CausalDynamics, DAGMakie, CairoMakie, StableRNGs</code></pre><pre><code class="language-julia hljs">g = @dag begin
+    W → A
+    W → Y
+    A → Y
+    exposure = A
+    outcome = Y
+end
+id = identify(g, TotalEffectQuery(:A, :Y))
+
+df, _ = simulate_linear_mtp(180; rng = StableRNG(5))
+estimand = estimand_from_query(TotalEffectQuery(:A, :Y), [:W])
+plan = plan_mtp(estimand, df; id_result = id, deltas = [0.5], folds = 2)
+grid = execute_estimand(
+    plan.estimand, df;
+    id_result = id,
+    deltas = [0.5],
+    folds = 2,
+    parallel = false,
+    rng = StableRNG(6),
+)
+only(grid.est), plan.certificate.result.strategy</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(0.23445291892154896, :backdoor)</code></pre><p><strong>Graph (identification).</strong></p><pre><code class="language-julia hljs">fig, _, _ = dagplot_confounding([&quot;W&quot;, &quot;A&quot;, &quot;Y&quot;];
+    color_by = :adjustment,
+    exposure = 2,
+    outcome = 3,
+    adjustment = Set([1]),
+    title = &quot;Good control W (identification)&quot;,
+)
+fig</code></pre><img src="0aed744e-001.png" alt="Example block output" width="600" height="400"/><p><strong>Graph (total effect).</strong></p><pre><code class="language-julia hljs">using Graphs: edges, src, dst
+
+te = only(grid.est)
+g_te, _ = chain_graph([&quot;A&quot;, &quot;Y&quot;])
+fig, _, _ = dagplot_chain([&quot;A&quot;, &quot;Y&quot;];
+    elabels = structural_edge_labels(g_te, [&quot;TE\n$(round(te; digits = 2))&quot;]),
+    elabels_fontsize = 13,
+    elabels_distance = 14,
+    elabels_rotation = 0,
+    title = &quot;Typed plan TE (δ = 0.5)&quot;,
+)
+fig</code></pre><img src="cf8b9bf1.png" alt="Example block output" width="600" height="400"/><h2 id="3.-Interventional-mediation-(CausalMediation)"><a class="docs-heading-anchor" href="#3.-Interventional-mediation-(CausalMediation)">3. Interventional mediation (CausalMediation)</a><a id="3.-Interventional-mediation-(CausalMediation)-1"></a><a class="docs-heading-anchor-permalink" href="#3.-Interventional-mediation-(CausalMediation)" title="Permalink"></a></h2><p>Implements interventional / stochastic mediation contrasts of Díaz &amp; Hejazi (2020, <a href="https://doi.org/10.1111/rssb.12362">JRSS-B</a>), Hejazi et al. (2023, <a href="https://doi.org/10.1093/biostatistics/kxac002">Biostatistics</a>), and Liu et al. (2024, <a href="https://arxiv.org/abs/2408.14620">arXiv:2408.14620</a>). Estimation lives in <a href="https://github.com/SimonAB/CausalMediation.jl">CausalMediation.jl</a>; CausalTargeted supplies nuisances and optional façades once the weak dependency is loaded.</p><pre><code class="language-julia hljs">using CausalMediation, CausalTargeted, CausalDynamics, DAGMakie, CairoMakie, StableRNGs</code></pre><pre><code class="language-julia hljs">g = @dag begin
+    W → A
+    W → M
+    W → Y
+    A → M → Y
+    A → Y
+    exposure = A
+    outcome = Y
+end
+
+id = identify(g, MediationQuery(:A, :Y, [:M]; effect_kind = :interventional))
+spec = spec_from_identification(id)
+
+df, _ = simulate_continuous_mtp_mediation(200; rng = StableRNG(7))
+res = run_mediation(
+    spec, df;
+    deltas = [0.5],
+    folds = 2,
+    n_mc = 16,
+    estimator = :onestep,
+    learners = DEFAULT_SL_LEARNERS,
+    parallel = false,
+    rng = StableRNG(8),
+)
+d = CausalMediation.decompose(res)
+d</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(te = 0.3003748139168566, nde = 0.10327575795693239, nie = 0.19709905595992425)</code></pre><p><strong>Graph (identification).</strong> Full mediation DAG; adjust <code>W</code> only (<code>M</code> is a mediator, not a good control).</p><pre><code class="language-julia hljs">for (name, pos) in zip((&quot;W&quot;, &quot;A&quot;, &quot;M&quot;, &quot;Y&quot;), ((0.0, 0.0), (1.2, 0.0), (2.4, 1.0), (3.6, 0.0)))
+    apply_command!(g, MoveNode(NodeID(name), pos))
+end
+fig, _, _ = dagplot(g;
+    color_by = :adjustment,
+    adjustment = Set([1]),
+    edge_routing = Dict(
+        (1, 4) =&gt; CurvedEdge(bow = 0.18, side = :right),
+        (1, 3) =&gt; CurvedEdge(bow = 0.12),
+    ),
+    title = &quot;Good control W (mediation DAG)&quot;,
+)
+fig</code></pre><img src="8d40bac5.png" alt="Example block output" width="600" height="400"/><p><strong>Graph (mediation paths).</strong> Direct and indirect routes with <code>W</code> omitted (already adjusted).</p><pre><code class="language-julia hljs">fig, _, _ = dagplot_mediation([&quot;A&quot;, &quot;M&quot;, &quot;Y&quot;];
+    title = &quot;Mediation paths (A → M → Y, A → Y)&quot;,
+)
+fig</code></pre><img src="6a239fb6.png" alt="Example block output" width="600" height="400"/><p><strong>Graph (direct and indirect contrasts).</strong> Aggregate contrast labels summarise the decomposition; they are not structural edge coefficients. Direct effect on <code>A → Y</code>, indirect via <code>A → M</code> (δ = 0.5).</p><pre><code class="language-julia hljs">using Graphs: edges, src, dst
+
+g_med, _ = mediation_graph([&quot;A&quot;, &quot;M&quot;, &quot;Y&quot;])
+elookup = Dict(
+    (1, 3) =&gt; &quot;Direct\n$(round(d.nde; digits = 2))&quot;,
+    (1, 2) =&gt; &quot;Indirect\n$(round(d.nie; digits = 2))&quot;,
+)
+fig, _, _ = dagplot_mediation([&quot;A&quot;, &quot;M&quot;, &quot;Y&quot;];
+    elabels = structural_edge_labels(g_med, [
+        get(elookup, (src(e), dst(e)), &quot;&quot;) for e in edges(g_med)
+    ]),
+    elabels_fontsize = 13,
+    elabels_distance = 14,
+    elabels_rotation = 0,
+    title = &quot;Interventional mediation (δ = 0.5)&quot;,
+)
+fig</code></pre><img src="6d486df6.png" alt="Example block output" width="600" height="400"/><p>More mediation patterns (factor <code>A</code>, <code>moc</code>, nested MC): CausalMediation <a href="https://simonab.github.io/CausalMediation.jl/dev/getting-started/">Getting started</a>.</p><h2 id="4.-Sequential-LMTP"><a class="docs-heading-anchor" href="#4.-Sequential-LMTP">4. Sequential LMTP</a><a id="4.-Sequential-LMTP-1"></a><a class="docs-heading-anchor-permalink" href="#4.-Sequential-LMTP" title="Permalink"></a></h2><p>Implements the longitudinal MTP identification and sequential regression / TMLE strategy of Díaz et al. (2023, <a href="https://doi.org/10.1080/01621459.2021.1955691">JASA</a>).</p><p>Two time points with a time-varying covariate (<code>L1</code> between <code>A1</code> and <code>A2</code>):</p><pre><code class="language-julia hljs">using CausalTargeted, CausalDynamics, StableRNGs, DataFrames
+
+rng = StableRNG(9)
+n = 80
+W = randn(rng, n)
+A1 = 0.5 .* W .+ randn(rng, n)
+L1 = 0.3 .* A1 .+ randn(rng, n)
+A2 = 0.4 .* L1 .+ 0.2 .* W .+ randn(rng, n)
+Y = 0.5 .* A2 .+ 0.3 .* A1 .+ 0.2 .* W .+ randn(rng, n)
+df = DataFrame(W = W, A1 = A1, L1 = L1, A2 = A2, Y = Y)
+
+res = run_sequential_lmtp(
+    df, [:A1, :A2], :Y;
+    baseline = [:W],
+    time_vary = [Symbol[], [:L1]],
+    delta = 0.5,
+    folds = 2,
+    learners = SMALL_N_SL_LEARNERS,
+    rng = rng,
+)
+res.estimate, res.times</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(0.3768375314169531, 2)</code></pre><p>With a temporal DAG in CausalDynamics, attach a certificate before estimating. The compact <code>TemporalDAGSpec(variables, edges)</code> form remains valid (default <code>PointwiseSupport</code>). Declare <code>TemporalNodeSpec(...; temporal_support = FromOnsetSupport(onset))</code> when an attribute should not unroll per time (see CausalDynamics <a href="https://github.com/SimonAB/CausalDynamics.jl/issues/29">#29</a>). Support fixes node count; optional occasion / enduring character is a separate <code>ReferentSpec</code> declaration and never selects how many nodes appear.</p><pre><code class="language-julia hljs">using CausalDynamics: TemporalDAGSpec, LaggedEdge, unroll_temporal_dag, TemporalEffectQuery
+
+spec = TemporalDAGSpec([:w, :a, :l, :y], [
+    LaggedEdge(:w, :a, 0),
+    LaggedEdge(:a, :l, 0),
+    LaggedEdge(:l, :a, 1),
+    LaggedEdge(:a, :y, 0),
+    LaggedEdge(:a, :y, 1),  # A₁ → Y (matches synthetic DGP)
+    LaggedEdge(:w, :y, 0),
+])
+u = unroll_temporal_dag(spec, 2)
+tq = TemporalEffectQuery(:a, :y, 1, 2)
+cert = sequential_identification_certificate(u, tq)
+cert.result.strategy, cert.temporal_lags</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(:temporal_backdoor, (treat_lag = 1, outcome_lag = 2))</code></pre><p><strong>Graph (identification).</strong> Two-period unrolling; <code>w[1]</code> is the good control (baseline <code>W</code>).</p><pre><code class="language-julia hljs">using DAGMakie, CairoMakie
+using CausalDynamics: temporal_node
+
+w1 = temporal_node(u, :w, 1)
+a2 = temporal_node(u, :a, 2)
+y2 = temporal_node(u, :y, 2)
+fig, _, _ = dagplot_temporal(u;
+    dx = 2.4,
+    dy = 1.7,
+    figure_size = (720, 420),
+    color_by = :adjustment,
+    exposure = a2,
+    outcome = y2,
+    adjustment = Set([w1]),
+    title = &quot;Good control w[1] (identification)&quot;,
+)
+fig</code></pre><img src="ad04c7bc.png" alt="Example block output" width="720" height="420"/><p><strong>Graph (total effect).</strong> Estimand path for terminal <code>Y</code> (confounder omitted); LMTP shifts both <code>A₁</code> and <code>A₂</code>.</p><pre><code class="language-julia hljs">using Graphs: edges, src, dst
+
+g_te_state = @dag begin
+    A1 → L1 → A2 → Y
+    A1 → Y
+end
+g_te = derive_graph(g_te_state).graph
+for (name, pos) in zip((&quot;A1&quot;, &quot;L1&quot;, &quot;A2&quot;, &quot;Y&quot;), ((0.0, 0.0), (1.1, 0.0), (2.2, 0.0), (2.2, -1.3)))
+    apply_command!(g_te_state, MoveNode(NodeID(name), pos))
+end
+te_lbl = &quot;TE\n$(round(res.estimate; digits = 2))&quot;
+elookup = Dict((3, 4) =&gt; te_lbl)
+fig, _, _ = dagplot(g_te_state;
+    labels = [&quot;A₁&quot;, &quot;L₁&quot;, &quot;A₂&quot;, &quot;Y&quot;],
+    edge_routing = Dict((1, 4) =&gt; CurvedEdge(bow = 0.16, side = :left)),
+    elabels = structural_edge_labels(g_te, [
+        get(elookup, (src(e), dst(e)), &quot;&quot;) for e in edges(g_te)
+    ]),
+    elabels_fontsize = 13,
+    elabels_distance = 14,
+    elabels_rotation = 0,
+    title = &quot;Sequential LMTP (δ = 0.5 on A₁, A₂)&quot;,
+)
+fig</code></pre><img src="2d6f33f4.png" alt="Example block output" width="600" height="400"/><h2 id="5.-Missing-outcome-(Observable-policies)"><a class="docs-heading-anchor" href="#5.-Missing-outcome-(Observable-policies)">5. Missing outcome (Observable policies)</a><a id="5.-Missing-outcome-(Observable-policies)-1"></a><a class="docs-heading-anchor-permalink" href="#5.-Missing-outcome-(Observable-policies)" title="Permalink"></a></h2><p>Structural missingness claims live in CausalDynamics; estimators consume Observable policies via <code>handle_missing</code>:</p><pre><code class="language-julia hljs">using CausalTargeted, StableRNGs
+
+df, _ = CausalTargeted.simulate_missing_outcome_mtp(200; rng = StableRNG(10))
+
+grid_drop = run_lmtp_grid(
+    df, :A, :Y;
+    baseline = [:W], deltas = [0.5],
+    folds = 2, parallel = false,
+    handle_missing = :drop,
+    rng = StableRNG(11),
+)
+grid_ipcw = run_lmtp_grid(
+    df, :A, :Y;
+    baseline = [:W], deltas = [0.5],
+    folds = 2, parallel = false,
+    handle_missing = :ipcw,
+    rng = StableRNG(11),
+)
+
+(
+    drop = only(grid_drop.est),
+    ipcw = only(grid_ipcw.est),
+    strategy_drop = missingness_metadata(grid_drop).strategy,
+    strategy_ipcw = missingness_metadata(grid_ipcw).strategy,
+)</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(drop = 0.24594608354743097, ipcw = 0.24619375427867995, strategy_drop = :drop, strategy_ipcw = :ipcw)</code></pre><p><strong>Graph (identification).</strong> Good-control triangle (same backdoor pattern as §1).</p><pre><code class="language-julia hljs">using DAGMakie, CairoMakie
+
+fig, _, _ = dagplot_confounding([&quot;W&quot;, &quot;A&quot;, &quot;Y&quot;];
+    color_by = :adjustment,
+    exposure = 2,
+    outcome = 3,
+    adjustment = Set([1]),
+    title = &quot;MAR outcome — good control W&quot;,
+)
+fig</code></pre><img src="8e092d9d.png" alt="Example block output" width="600" height="400"/><p><strong>Graph (total effect).</strong> IPCW TE at δ = 0.5 on <code>A → Y</code>.</p><pre><code class="language-julia hljs">using Graphs: edges, src, dst
+
+te = only(grid_ipcw.est)
+g_te, _ = chain_graph([&quot;A&quot;, &quot;Y&quot;])
+fig, _, _ = dagplot_chain([&quot;A&quot;, &quot;Y&quot;];
+    elabels = structural_edge_labels(g_te, [&quot;TE\n$(round(te; digits = 2))&quot;]),
+    elabels_fontsize = 13,
+    elabels_distance = 14,
+    elabels_rotation = 0,
+    title = &quot;IPCW TE (δ = 0.5)&quot;,
+)
+fig</code></pre><img src="35870882.png" alt="Example block output" width="600" height="400"/><p>Under MAR <span>$Y$</span>, <code>:drop</code> and <code>:ipcw</code> need not coincide. See <a href="../missingness/">Missingness</a>.</p><h2 id="6.-Positivity-and-sensitivity-audit"><a class="docs-heading-anchor" href="#6.-Positivity-and-sensitivity-audit">6. Positivity and sensitivity audit</a><a id="6.-Positivity-and-sensitivity-audit-1"></a><a class="docs-heading-anchor-permalink" href="#6.-Positivity-and-sensitivity-audit" title="Permalink"></a></h2><p>Before interpreting a δ-curve, inspect positivity and optional omitted-confounder sensitivity:</p><pre><code class="language-julia hljs">using CausalTargeted, StableRNGs
+
+df, _ = simulate_linear_mtp(200; rng = StableRNG(12))
+δ = collect(-1.0:0.25:1.0)
+grid = run_lmtp_grid(
+    df, :A, :Y;
+    baseline = [:W], deltas = δ,
+    folds = 2, parallel = false, positivity = true, rng = StableRNG(13),
+)
+
+te = grid.est[1]
+se = grid.se[1]
+rep = positivity_report(df, :A; deltas = grid.delta)
+sens = sensitivity_report(te, se; n = size(df, 1))
+
+(
+    n_weak = count(==(&quot;weak_support&quot;), string.(rep.support_status)),
+    n_sens_rows = size(sens, 1),
+    n_delta = size(grid, 1),
+)</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(n_weak = 0, n_sens_rows = 4, n_delta = 9)</code></pre><p><strong>Graph (identification).</strong></p><pre><code class="language-julia hljs">using DAGMakie, CairoMakie
+
+fig, _, _ = dagplot_confounding([&quot;W&quot;, &quot;A&quot;, &quot;Y&quot;];
+    color_by = :adjustment,
+    exposure = 2,
+    outcome = 3,
+    adjustment = Set([1]),
+    title = &quot;Positivity audit — good control W&quot;,
+)
+fig</code></pre><img src="874474a2.png" alt="Example block output" width="600" height="400"/><p><strong>Graph (total effect).</strong> TE at the first δ in the audit grid.</p><pre><code class="language-julia hljs">using Graphs: edges, src, dst
+
+δ₀ = grid.delta[1]
+g_te, _ = chain_graph([&quot;A&quot;, &quot;Y&quot;])
+fig, _, _ = dagplot_chain([&quot;A&quot;, &quot;Y&quot;];
+    elabels = structural_edge_labels(g_te, [&quot;TE\n$(round(te; digits = 2))&quot;]),
+    elabels_fontsize = 13,
+    elabels_distance = 14,
+    elabels_rotation = 0,
+    title = &quot;TE at δ = $(round(δ₀; digits = 2))&quot;,
+)
+fig</code></pre><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABLAAAAMgCAYAAAAz4JsCAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAgY0hSTQAAeiYAAICEAAD6AAAAgOgAAHUwAADqYAAAOpgAABdwnLpRPAAAAAlwSFlzAAAdhwAAHYcBj+XxZQAAIABJREFUeAHswQm013WhN+rP3nwREDkJO2VyTMAJJcWcMBPBIXMutULLWXzVJUtzyNIQJZzS1JxO0XJisNScQBQ8DpWzdgQ1lVAcEDUNDFRAYN/7f+/a9+w4DqDQ+gnP85TG/1cAAAAAoKJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAIAV0uTJk3PPPffks6qvr8+RRx6ZmldeeSVjx47NZ7HNNtukV69e+SL7+9//nueeey5Tp05Nq1at0qNHj/Tq1St1dXXh0zU2Nua1117LtGnTstJKK2XNNdfMaqutFgCAJiUAwArpkUceydFHH53PqkWLFjnyyCNTM3HixBx99NH5LM4///z06tUrX0SPP/54hg0blltuuSULFy5Mc127ds2wYcNy0EEHZXly1VVX5aKLLkrNJZdckp133jmf1cKFC3PhhRfm8ssvz0svvZTmttxyy5xyyinZd999AwBQAgCwgvjrX/+aPfbYI0369OmTa665Jp/F3Xffnb322itz5szJR5k2bVp+8IMfZPjw4bn99tvTrl27fNHNnj07Z599dl577bXU/POf/8xntWDBguy5554ZO3ZsPsqjjz6ab3/72znzzDNzxhlnBABYsZUAAKwg5s6dmylTpqTJOuusk8/i7bffzj777JM5c+akyUorrZQePXrknXfeyfTp09Nk6623Trt27fJF98orr2SfffbJa6+9lqVh2LBhGTt2bJpr1apV5s+fnwULFqTJ4MGDs91222XHHXcMALDiKgEAVkjf+c530r9//yzq+eefzw477JDmXnvttbRo0SLN1dXV5eOsttpqmThxYhbHf/zHf+SLZvz48Xn//ffTpH///rn99tvTunXr1Lz88ss5+eST06ZNm5xzzjn5Ipo2bVruvffeTJ8+Pffee2/uvvvuLFiwIEtDY2NjLr/88jSpr6/Ptddem/322y/z58/PxRdfnNNOOy01jY2NufTSS7PjjjsGAFhxlQAAK6TWrVunU6dOWdTbb7+dRXXs2DGllCyu+vr6dOrUKcvShx9+mFdffTUvv/xy/vGPf6RTp05ZY401stZaa6Wuri7L0ty5c9Nc165d07p16zRZe+21c8MNN+SL7N57781BBx2UZeGRRx7J9OnT0+Soo47KgAEDUrPSSivlxz/+cUaNGpVJkyalZvz48Zk7d25atWoVAGDFVAIA8AUye/bsXHrppbnwwgvz9ttvZ1EbbLBBTjjhhBx++OGpq6tLzVtvvZXddtstH3zwQZp79NFHs8UWW2TVVVfNhAkTsrg22GCDNHfLLbdk4sSJ2XTTTcOnu/XWW9PcHnvskUXtsssumTRpUmree++93Hvvvdl1110DAKyYSgAAviDmz5+fb33rW3nggQfycZ577rkceeSRefXVVzNkyJDUzJs3L0888UQWNWvWrDzxxBNpaGjIkthqq63So0ePvPDCC6l59913s9122+XEE0/MwIED07Fjx3zR7bDDDvnDH/6Q5q688srcdddd+bz+8pe/pLkNNtggi9poo43S3GOPPZZdd901AMCKqQQAYCmbN29exo0bl0/TqVOnfPWrX83i+vnPf54HHnggza255ppZddVV8+qrr2bmzJlpcvbZZ2fAgAFZf/31s9JKK6V379754IMP8uyzz6ZJu3bt0qNHj6y66qpZEnV1dbn22muz3XbbZf78+amZNWtWBg8enJ///Oc54IADcvrpp6d79+75olpjjTWyxhprpLlx48ZlaZgxY0aaW3311bOojh07prmZM2cGAFhxlQAALGUzZszIN7/5zXyab3/727nxxhuzuG688cY0admyZcaNG5cdd9wxNR9++GEOPfTQXH/99alpbGzMY489lvXXXz+rr756Hn/88fz3f/93NttsszTZcsstM2HChHwWW2yxRXbeeeeMHTs2zc2bNy/XXXddRo8eneOOOy7nnntuSinhf8yYMSNN6urq0rZt2yyqXbt2aW7mzJkBAFZcJQAAXwDvv/9+3nvvvay99tqp2WabbbLjjjumScuWLbPjjjvm+uuvT5PJkydnWXjooYdyyCGH5Pnnn8/H+fDDD3PhhRdmypQpueGGG9KqVassjn/84x/5yle+kiXR0NCQKVOm5ItixowZadKyZct8lJYtW6a5mTNnBgBYcZUAAHwBrLzyypkyZUo+ysyZM/PEE0/k4osvTnMLFizI0nbXXXdl7733zpw5c7I4br311gwdOjRDhgzJ4li4cGHefffdLIlSShbXL3/5y0ydOjUfpWPHjvnxj3+cZa2xsTFNGhsb81Hq6+vT3Lx58wIArLhKAACWsg4dOmTMmDH5NA0NDVlSjY2NefjhhzNu3Lg8+OCDmTRpUt588838O8yePTuHHXZY5syZkyYrrbRSDjrooPTt2zdrrLFGZsyYkUGDBuXll19Ok1/84hc55phj0rFjx3yaFi1aZL311suS6NChQxbX6NGj88gjj+SjrL/++vnxj3+cZa19+/Z55513UvPhhx/mo8ybNy/NrbLKKgEAVlwlAABLWcuWLbP11ltnaXv55Zdz8MEH57777stHadmyZT788MMsK3fffXemTZuWJi1atMhDDz2UzTffPM1tv/326datW2bMmJGa999/P3/+85+z77775tO0b98+f/vb37I8W3XVVdPc7Nmzs8oqq6S5f/7zn2muXbt2AQBWXCUAAF8ACxcuzH777ZfHHnssTVZbbbXstNNO2WKLLbL55ptn2rRpGTBgQJaVZ599Ns1ts8022XzzzbOoDh06ZJtttsnYsWPT5K9//Wv4/7Rv3z7NvfHGG+nWrVuae/PNN9PcuuuuGwBgxVUCAPAF8MADD+Sxxx5Lk69//eu566670qZNmzS56KKLsiy1bds2zb322mtpbGxMXV1dmmtsbMzzzz+f5lZZZZUsjpkzZ2brrbfOkmjfvn0eeuihLI7hw4dn1qxZ+Sht2rTJv0Pv3r0zfvz4NHn66afTrVu3NDdp0qQ017NnzwAAK64SAIAvgOeffz7N9evXL23atElzf/jDH7IsbbXVVmlu6tSpOe6443L++eenTZs2qfnggw9y8sknZ8qUKWluq622yuKYP39+nn/++SyJhoaGLK6NN944/w7vvPNOGhsb02TVVVdNKSU1e+21V84555w0ueGGG7L33nunyZw5c3LrrbemScuWLbPtttsGAFhxlQAALGXvvfdezj777CyOUkpOPfXUfJqVV145zd18883Zd99907Nnz8yYMSODBw/OH//4x3yS+vr6NPfWW29lSWy77bbZeuut8/DDD6fJZZddltGjR6d3795pbGzMk08+mXfeeSfNbbPNNtl6662zOOrq6tK2bdssiVVWWSVV07Vr18ydOzdN/vjHP2a77bZLzVZbbZVOnTrljTfeSM3o0aOz3nrr5Xvf+17++c9/5pxzzsmLL76YJjvttFMaGhoCAKy4SgAAlrLZs2fn9NNPz+Jo1apVTj311Hya3r17p7mJEydm0003zcorr5z3338/H2XhwoVprmvXrmlu0qRJ6du3b9ZYY41cd911WRy///3v07t377z11ltp8s477+Tuu+/OR+nYsWN+//vfZ3E1NDRk9uzZWZ7V1dXlmGOOyemnn54mQ4cOzdChQ7Oo+vr6DBkyJADAiq0EAOALYKONNsoPfvCDXHvttWnu/fffT83KK6+cI488Mr/85S/TZOLEiWmuoaEhW265ZR599NE0ue+++9LQ0JDFtcYaa+TWW2/ND37wg0yePDmfpHv37rnuuuvStWvX8K9OPfXUPPTQQxk7dmw+yXnnnZfevXsHAFixlQAAfEFcccUV6dixYy655JLMnTs3NS1atMiuu+6aCy64IB06dMjll1+eefPmpWbMmDG57bbbsueee6bJ6NGjc9xxx2XcuHFZsGBBPoutt946zzzzTC677LJceeWV+dvf/pYFCxakpkWLFunWrVsGDhyYY445Ji1btgz/Wyklt99+ey688MJcdtllmTp1aprr1atXhgwZkj333DMAACUAAM307NkzjY2NWRK77757Ghsbs6ytvPLKOe+88zJkyJBMnjw5s2fPTo8ePdLQ0JAmc+fOzSdZd911c8cdd2TBggV56623UkrJl770pSypli1bZtCgQRk0aFDmzp2b5557LjUbbLBBWrVqleXRlVdemSuvvDKLY86cOfk09fX1+dGPfpQTTzwxr776aqZNm5a6urqsvfba6dy5cwAAmpQAAHzBtG7dOptsskk+jxYtWqRz585ZGlq1apVevXqFz6auri5rrbVW1lprrQAAfJQSAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAAACosBIAAP7Fvvvum3nz5mVJtW/fPtddd11qxowZkyuuuCJLonfv3jnzzDMDAMC/KgEA4F+MHTs2c+fOzZLq2LFjmrz00ksZM2ZMlsT8+fMDAMD/VgIAwL+44IILMn/+/CzqqquuynPPPZeNNtooRxxxRBbVtm3bfJSLLrooi2OdddYJAAD/WwkAAP/i2GOPzUcZN25cnnvuuay77roZNGhQFtegQYMCAMBnVwIAAAAAFVYCAAAAABVWAgAAAAAVVgIAAAAAFVYCAMAyNXjw4CyO/fffPxtttFEAAPhXJQAALFNnnnlmFkfPnj2z0UYbBQCAf1UCAMAy9cMf/jCLY5111gkAAP9bCQAAy9TVV18dAAA+uxIAAAAAqLASAAAAAKiwEgAAAACosBIAAAAAqLASAAAAAKiwEgAAlql11lkni2vs2LHZaKONAgDA/ygBAGCZevnll7O45s2bFwAA/lUJAACL5bzzzsupp56ahoaGfJp99tknPXv2zJLq1q1bAAD4VyUAACyWTTfdNIura9eu6dq1awAA+PxKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAAAACgwkoAAAAAoMJKAAAAAKDCSgAA+P9NmDAhV155ZSZOnJi5c+fmK1/5Svbff/8cccQRKaVkST344IO57bbb8mlOOeWUtG/fPjV33HFH/vSnP2VxrbPOOhk4cGAAAJZXJQAA/F+nnXZahg0bluZeeeWV3Hfffbn++utz9913p23btlkSt9xyS84///x8moEDB6Z9+/apmTBhQi6++OIsrj59+mTgwIEBAFhelQAAkFGjRmXYsGGp2X///XPYYYeloaEht99+e84666w8+OCDGThwYK677rosicmTJ6dmww03zFprrZWP06ZNmzTZcMMNs8suu+TTPPHEE3n77bfTrVu3AAAsz0oAAFZwCxYsyE9/+tPU7Lbbbhk1alTq6+tT07t373zpS1/KCSeckBEjRuTHP/5xNtpooyyuyZMnp2bIkCH5zne+k8Vx1FFH5aijjsoneeqpp7LllltmrbXWykUXXRQAgOVZCQDACu7Pf/5zXnzxxdScddZZqa+vT3ODBg3KueeemzfffDOjRo3KWWedlcXR2NiYKVOmpGb99dfP0jJnzpwMGDAgCxcuzKhRo9K+ffsAACzPSgAAVnDjx49PTdeuXbP55ptnUXV1dfnWt76V3/72t5kwYULOOuusLI5XX301c+bMSX19fbp3756l5eSTT84zzzyToUOHZttttw0AwPKuBABgBffss8+mZtttt83H2XbbbfPb3/42f/3rX7O4Jk+enJq11147jY2Nueaaa/L0009n3rx52WSTTbLNNttk4403zpL44x//mF/96lfZZJNNcuqppwYAYEVQAsC/3SuvvJLXXnstb7zxRt5777107tw5nTt3znrrrZfWrVsH+PeaOnVqahoaGvJxGhoaUvPuu+9mxowZad++fT7N5MmTUzNnzpx0794906ZNS3N1dXUZOHBgzj333LRr1y6fprGxMSeeeGIaGxtz3nnnpb6+PsCy8cEHH+TFF1/M66+/nunTp2eVVVZJp06dsuaaa2bNNdcMAP9eJQD8Wzz55JMZNWpUbrnllvztb3/LR2nbtm122WWX7L333tl///3TqlWrAMve7NmzU9OhQ4d8nIaGhjSZNWtW2rdvn08zefLk1EyfPj3t27fPgAEDstlmm+Xvf/977rnnnjz++OO54oor8sILL2TChAn5NKNHj85jjz2W/v37Z9dddw2wdM2dOzc33HBDbrnlltx9991577338lG6d++evfbaK9///vez2WabBYBlrwSAZWry5Mk57bTTctNNN6WxsTE1q622Wrp3755OnTqlbdu2mT59eqZNm5bnnnsuN998c26++eb87Gc/y9lnn53vfve7qa+vD7DszJkzJzXt2rXLx/mP//iPNHn//fezOCZPnpyajTfeOHfffXe6dOmSJo2NjTn77LNzxhln5J577snVV1+dgw8+OB9n7ty5Oe2001JXV5fzzjsvwNKzcOHCjBw5MqeffnqmTp2amvr6+my44YZZY4010qlTp7z33nt544038sILL2Ty5Mm54IIL8otf/CL77bdfhg4dmm7dugWAZacEgGXm17/+dY499tjMmzcvbdu2zZFHHpnvfOc72XrrrVNfX59Fvf7667nttttyxRVXZOLEiRkwYECuueaajB49Ou3btw+w5G644YaMHz8+i+rTp08OOeSQ1LRu3To1s2bNyseZN29emrRq1SqLY/jw4Zk7d246dOiQlVdeOc3V1dXlpz/9acaNG5cHH3ww1157bQ4++OB8nKuvvjpTp07NzjvvnM022yzA0vGPf/wjBxxwQCZMmJCaXr165eijj84ee+yRLl26ZFELFy7MQw89lBtvvDH/+Z//md/97ne55ZZbcvnll+ewww4LAMtGCQBL3cKFCzNo0KBceumlqTniiCNy5plnpnPnzvkkXbp0ycCBA3PkkUfm+uuvzymnnJK77747W2+9dW6//fb06NEjwJJ56KGHMnz48Cxq/vz5OeSQQ1LTrl271MyYMSMfZ9asWWnSrl27LI7VVlstn6Suri777LNPHnzwwUyaNCmf5LLLLkvNYYcdFmDpeP7557PHHntk8uTJ6dy5c84777x8//vfT319fT5OfX19+vTpkz59+uSkk07KGWeckeHDh+fwww/PpEmTcuGFF6a+vj4ALF0lACuAmTNn5je/+U2aHHHEEfnSl76UZeW0007LpZdemlatWuWqq67KD3/4wyyJ+vr6/OAHP0j//v2z995757HHHsvOO++cRx99NKuvvnqAxfd//s//ye67755FdenSJU3WWWedPPHEE3nnnXfycaZNm5aaVVZZJQ0NDVlaunfvnpq33347c+bMSevWrbOoP/3pT5k0aVIaGhqy1157Bfj83nnnney222558cUX89WvfjW33npr1lprrSyJLl265De/+U369++fQw89NBdffHHatm2boUOH5vMaOXJkXn/99dQceOCB6dSpUz7N+++/nyuuuCKNjY3p0qVLvv/97wdgeVECsAK44YYbctJJJ6XJqquumsMPPzzLwvXXX59zzz03K620Uu6888707ds3n1WXLl1y3333ZaeddsqDDz6Y/fbbLxMmTEjLli0DLJ4ePXqkR48e+SQbb7xxbrrppjzyyCP5OE899VRqNtxww9TV1eXTzJgxI88//3zq6+uz5ZZb5uO89dZbqVlzzTXTunXrfJTLL788NQceeGBatWoVWNE88cQTeeyxx3LwwQendevW+bzmzZuXvffeOy+++GL69OmT8ePHp02bNvmsvvvd72b11VfPrrvummHDhqVnz5753ve+l8+jdevWOemkk1Lz5JNPZuTIkfk0w4YdiK2KAAAZvElEQVQNy9lnn52a3/3udwFYnpQArABGjBiR5kaNGpXDDz88S9vf//73HHPMMam55JJL0rdv33xeK6+8cm6++eZ87WtfywMPPJBLL700J5xwQoClZ6eddsqQIUPy8ssv55lnnsnGG2+cRd11112p2WWXXbI4Pvjgg/Tp0ycLFy7Mww8/nK222iof5ZFHHknNJptsko8ya9as3HTTTanZb7/9Aiui3r1757jjjsvPfvazHH300Tn++OPTvn37fFa//OUv86c//Slrr712brrpprRp0yaf14477pgrr7wyhx12WI466qj069cvq6++ej6rfffdN3vttVduvfXWjBo1KkceeWR22GGHfJyXXnopF1xwQWp23XXX7LfffgFYnpQALOdeeeWV/OlPf0rNN77xjdx///2577778vrrr6dLly5Zms4666z885//zJ577pmjjjoqS0vHjh3zm9/8JrvsskuGDh2aQw89NKuuumqApWObbbbJeuutlylTpmTo0KEZOXJkmrv22mvz9NNPp76+PgMGDEhzs2bNyvPPP5+aNddcMx07dkxNly5dst122+WBBx7IKaeckvHjx6dly5Zp7vHHH8/VV1+dmkMOOSQfZcKECZk3b15at26dLbbYIrCiOuecc/KNb3wjZ555Zi688MIccsghOfnkk9O1a9csiRkzZuScc85JzfDhw9OxY8csLYceemhuvvnmjBkzJsOGDctFF12Uz+Oyyy7Lf/3Xf2XWrFk55phj8tRTT6WUko9y4oknZs6cOWnTpk0uu+yyACxvSgCWcyNHjkxjY2NWWWWVXHPNNenWrVvmz5+f0aNH54QTTsjS8sYbb+Sqq65KixYtMmzYsCxtO++8c/r3758JEybkkksuyRlnnBFg6WjRokWGDRuW/fffP6NGjcqXv/zlHHXUUfnSl76UMWPG5Pjjj0/NoYcemg022CDNPfHEE+nbt29qzj///PzoRz9Kk7POOiv9+/fP/fffnx122CEnnXRSevTokTfffDP33ntvzj///CxYsCC77757vvOd7+Sj3HnnnanZcsst06pVq8CKavvtt883v/nN3HnnnZk1a1YuueSSXHnllTnggAPyk5/8JOuvv34Wx8UXX5wZM2Zkl112Sb9+/bK0nXPOORk3blwuv/zynHrqqenYsWM+q65du2bYsGE59thj8+yzz+aXv/xlfvSjH2VREyZMyB/+8IfU/PSnP81XvvKVACxvSgCWcyNGjEjNvvvum7XXXjt9+/bN+PHjM3LkyJxwwglZWm677bbMmzcve+21VzbaaKMsC6ecckomTJiQG2+8MWeccUaApWe//fbLGWeckbPOOiuXXnppLr300jTXv3//XHrppVkS22+/fa644oocc8wxefDBB7PPPvtkUd///vfzq1/9Kh9n3Lhxqfn6178eWNGde+65ueuuu7Jw4cLUzJs3L9ddd11GjBiR3XbbLaeffnq23HLLfJKbbropNSeffHKWhZ49e2a33XbL7bffnttvvz2HH354Po+jjz46I0aMyEMPPZQzzzwz3/ve99K1a9c0mT9/fo4//vjUbLjhhjnppJMCsDwqAViOPfXUU3n66adTc+CBB6Zm//33z/jx4/PEE0/khRdeSI8ePbI03HLLLanZZ599sqx84xvfSPv27TNp0qRMnjw53bt3D7D0nHnmmenXr1+uuuqqTJw4MfPmzctXvvKVfPe7381BBx2U+vr6LGqdddbJz372s9Rsu+22WdRhhx2WXXbZJRdddFGeeuqpvPrqq+nYsWN69eqVb33rW9l1113zcWbNmpVDDz00Nfvtt19gRbfJJptkwIABue6669LcwoULc8cdd+SOO+5Inz59csopp2SPPfbIoqZMmZKnn346HTp0yPbbb59lZe+9987tt9+eW2+9NYcffng+j/r6+vz617/OZpttltmzZ+eEE07IDTfckCa/+tWv8uyzz6bmiiuuSMuWLQOwPCoBWI6NGDEiNV26dEm/fv1Ss+++++boo4/O/PnzM3LkyAwePDhLw8MPP5yaXXfdNctKy5Yt069fv9x444159NFH07179wBL1/bbb5/tt98+i2udddbJ4MGD80nWWGON/OIXv8iSateuXQYPHhzgf5x11ln53e9+l7lz5+aj/PnPf86ee+6ZzTbbLIMGDcqAAQPSokWL1Dz44IOp6d+/f0opWVa++c1vpuahhx7K0rDxxhvn5JNPztChQ/O73/0uRx55ZPr165e33norgwcPTs3BBx+cb3zjGwFYXpUALKcaGxszatSo1Hzve99LfX19ajp06JB+/frlrrvuysiRIzN48OB8Xh988EFmzJiRNm3apGPHjlmW1l133dQceOCBOfDAAwMA/G9/+ctf8sMf/jBDhgzJcccdl6OOOiqvv/56atZdd90sS506dUrr1q3zzjvv5IMPPkibNm3yeZ1++un5/e9/nxdeeCHHHntsJk6cmNNOOy3vvvtuOnTokPPPPz8Ay7MSgOXU/fffn9deey01Bx10UJo74IADctddd2Xy5Ml5/PHHs8UWW+TzmD59emo6d+6cZa1z584BABbPlClTMmjQoJxzzjlZe+21U9O5c+csS3V1dencuXNeeumlvPHGG1l33XXzebVq1SpXXXVV+vbtm+eeey6HHHJIRo0alZrzzjsvX/7ylwOwPCsBWE6NGDEiNZtsskl69eqV5vbee+8cddRR+fDDDzNy5MhsscUW+Tzq6upS09jYmGWtsbExAMCSWWmlldK6devUNDY2ZllrbGxMTV1dXZaWHXbYIYceemh++9vfZsSIEanp06dPDj300AAs70oAlkNz587NjTfemJott9wyDz/8cBa1ySab5Mknn8wNN9yQCy64IPX19fmsOnfunJrp06ensbExdXV1WVamT58eAGDxdOvWLccee2wGDhyYiy++OPfff3+mT5+eZamxsTFvvPFG6urq0qlTpyxNF1xwQcaMGZM333wzpZRceeWVqaurC8DyrgRgOTRmzJjMnDkzNcOHD8/w4cPzcV5//fXcf//96du3bz6r1q1bp3379pkxY0befPPNdOrUKcvK1KlTU3P99ddnwIABAYAVydSpU7PBBhtk7ty5+SSbb755jj/++AwYMCAtWrRITZcuXVLz0ksvZVmaPn165syZk4aGhrRu3TpLU/v27bP77rtn+PDh6dWrV3r27BmAFUEJwHJoxIgRqVlllVWy3nrr5eM888wzmT9/fkaOHJm+ffvm89h2220zZsyY3HnnnTnkkEOyLHz44Ye55557UrPtttsGAFY0P/nJTzJ37tx8nD59+uSUU07JHnvskUVts802qRk/fnw+/PDDtGzZMsvC2LFjU9OnT58AsHSUACxnZs6cmTFjxqTmuOOOy89//vN8nN133z1jxozJTTfdlMsuuywrrbRSPqu99torY8aMyS233JJDDjkky8J9992XGTNmZNNNN826664bAFiRTJw4MaNHj86i6uvrs9tuu+WMM87I1772tXyc9dZbLz179szTTz+dBx54IP369cuycOutt6Zmzz33DABLRwnAcubG/6c9+AkZQ/D/AP5++NjQs5oehscjmnpWTK12QC4itcgzMmzrkS2RGWtJjD2FRNtBzIEdJC7bWmjm3xiHUaNIanPYDg5s/ly4rCFt+7XD7+Lw/fnOM79P9nq9Xnstv//+e45avHhx/pOFCxfmnXfeyS+//JL33nsv8+fPz7EaGxvLfffdl3feeSdff/11Lrnkkky2tWvX5qgFCxYEAE40Dz30UA4fPpz/NXXq1Nx6662ZmJjI6Oho/ooFCxZk9+7dWbt2ba655ppMtl27duW9997L1KlTc8MNNwSAyVEB+JfZsGFDjrr00ksze/bs/Cfz58/Paaedll9//TUbNmzI/Pnzc6zOPvvsLFu2LOvWrcsjjzySrVu3ZjJt27YtH330UYaGhnL//fcHAE4kO3bsyPvvv5+jpk2blqVLl+bhhx/O8PBw/hsrVqzI888/n+3bt2f79u259tprM5lWrVqVQ4cOZcWKFZkxY0YAmBwVgH+Rffv2ZceOHTlq8eLF+b9MmzYt1113XV5//fW8/fbbOXDgQAYHB3OsJiYm8sorr+Stt97K+vXrc88992Qy/Pjjj7n77rtz1MTERKZPnx4AOFEcOXIkq1atyowZM7Js2bKsXLky06dPz7E444wz8uijj+bBBx/MkiVL8vnnn2d4eDiT4YUXXsi7776b6dOnZ/Xq1QFg8lQA/kU2btyYw4cPZ2BgIIsWLcpfsXDhwrz++us5ePBgtmzZkvHx8RyrM888My+88ELGx8ezYsWKjI6O5uqrr87fcfDgwdx000357rvvctVVV2X58uUBgBPJl19+maVLl+aOO+7I1KlT83fdf//92bp1az7++OPccsst2b59e04//fT8HR9++GFWrlyZgYGBrF+/PkNDQwFg8lQA/kXOPffcPPbYYxkaGsoFF1yQv+L666/P448/niNHjmRwcDB/1+LFi7Nr166sWbMm1113XdavX58lS5bkWOzfvz833nhjvvjii1x44YXZvHlzTjnllADAiWTu3LmZO3duJsuUKVPyxhtv5LLLLsvOnTtz5ZVXZsuWLbngggtyLDZu3Jg777wzf/zxRyYmJnLbbbfleBobG8vIyEiGh4cDcKKoAPyLjI+P57912mmn5bHHHstkeuqpp/Lbb7/lueeey9KlS/PJJ5/kySefzPDwcP6Kw4cP59VXX80jjzySn376KbNmzcpbb72Vs846KwDA3zc0NJR33303N9xwQ7766qtcfvnlWbNmTW6//facdNJJ+Sv279+fiYmJvPLKKznqgQceyBNPPJHjbWxsLGNjYwE4kVQAmHQnnXRSnn322cyePTvLly/Pyy+/nE2bNuWuu+7KggULcsUVV+Tkk0/On+3bty9bt27Niy++mN27d+eoefPmZePGjZk+fXoAgMkzOjqazz77LAsXLswHH3yQJUuW5JlnnsmyZcsyNjaW8847L3926NCh7Ny5M6+99lpeeumlHDx4MFOnTs369euzZMmSAHB8VAA4bu68885cddVVWb16dTZv3px169Zl3bp1GRoayujoaM4555wMDg7m+++/z759+7J3794cOXIkR82cOTNPP/10br311gwMDAQAmHxnnHFGtm3blk2bNmX16tXZtWtX7r333ixfvjyjo6MZGRnJ8PBwDhw4kB9//DF79uzJzz//nKMGBgaycOHCPPXUU5k5c2YAOH4qABxXF110UTZt2pRVq1Zl48aN2bJlS/bu3ZtPP/00fzY4OJh58+blxhtvzC233JIpU6YEADi+BgYGsmjRotx8883ZvHlz3nzzzWzbti179uzJnj178mezZs3K/Pnzs2jRosyZMycAHH8VAP4Rc+bMyZw5c7J27drs27cv3377bX766accOHAgw8PDOffcczNz5syceuqpAQD+eVOmTMn4+HjGx8fz22+/5ZtvvskPP/yQ77//PoODgznnnHNy/vnnZ2RkJAD8syoA/ONGRkYyMjISAKCnU089NRdffHEuvvjiAPD/rwIAAAAAjVUAAAAAoLEKAAAAADRWAQAAAIDGKgAAAADQWAUAAAAAGqsAAAAAQGMVAAAAAGisAgAAAACNVQAAAACgsQoAAAAANFYBAAAAgMYqAAAAANBYBQAAAAAaqwAAAABAYxUAAAAAaKwCAAAAAI1VAAAAAKCxCgAAAAA0VgEAAACAxioAAAAA0FgFAAAAABqrAAAAAEBjFQAAAABorAIAAAAAjVUAAAAAoLEKAAAAADRWAQAAAIDGKgAAAADQWAUAAAAAGqsAAAAAQGMVAAAAAGisAgAAAACNVQAAAACgsQoAAAAANFYBAAAAgMYqAAAAANBYBQAAAAAaqwAAAABAYxUAAAAAaKwCAAAAAI1VAAAAAKCxCgAAAAA0VgEAAACAxioAAAAA0FgFAAAAABqrAAAAAEBjFQAAAABorAIAAAAAjVUAAAAAoLEKAAAAADRWAQAAAIDGKgAAAADQWAUAAAAAGqsAAAAAQGMVAAAAAGisAgAAAACNVQAAAACgsQoAAAAANFYBAAAAgMYqAAAAANBYBQAAAAAaqwAAAABAYxUAAAAAaKwCAAAAAI1VAAAAAKCxCgAAAAA0VgEAAACAxioAAAAA0FgFAAAAABqrAAAAAEBjFQAAAABorAIAAAAAjVUAAAAAoLEKAAAAADRWAQAAAIDGKgAAAADQWAUAAAAAGqsAAAAAQGMVAAAAAGisAgAAAACNVQAAAACgsQoAAAAANFYBAAAAgMYqAAAAANBYBQAAAAAaqwAAAABAYxUAAAAAaKwCAAAAAI1VAAAAAKCxCgAAAAA0VgEAAACAxioAAAAA0FgFAAAAABqrAAAAAEBjFQAAAABorAIAAAAAjVUAAAAAoLEKAAAAADRWAQAAAIDGKgAAAADQWAUAAAAAGqsAAAAAQGMVAAAAAGisAgAAAACNVQAAAACgsQoAAAAANFYBAAAAgMYqAAAAANBYBQAAAAAaqwAAAABAYxUAAAAAaKwCAAAAAI1VAAAAAKCxCgAAAAA0VgEAAACAxioAAAAA0FgFAAAAABqrAAAAAEBjFQAAAABorAIAAAAAjVUAAAAAoLEKAAAAADRWAQAAAIDGKgAAAADQWAUAAAAAGqsAAAAAQGMVAAAAAGisAgAAAACNVQAAAACgsQoAAAAANFYBAAAAgMYqAAAAANBYBQAAAAAaqwAAAABAYxUAAAAAaKwCAAAAAI1VAAAAAKCxCgAAAAA0VgEAAACAxioAAAAA0FgFAAAAABqrAAAAAEBjFQAAAABorAIAAAAAjVUAAAAAoLEKAAAAADRWAQAAAIDGKgAAAADQWAUAAAAAGqsAAAAAQGMVAAAAAGisAgAAAACNVQAAAACgsQoAAAAANFYBAAAAgMYqAAAAANBYBQAAAAAaqwAAAABAYxUAAAAAaKwCAAAAAI1VAAAAAKCxCgAAAAA0VgEAAACAxioAAAAA0FgFAAAAABqrAAAAAEBjFQAAAABorAIAAAAAjVUAAAAAoLEKAAAAADRWAQAAAIDGKgAAAADQWAUAAAAAGqsAAAAAQGMVAAAAAGisAgAAAACNVQAAAACgsQoAAAAANFYBAAAAgMYqAAAAANBYBQAAAAAaqwAAAABAYxUAAAAAaKwCAAAAAI1VAAAAAKCxCgAAAAA0VgEAAACAxioAAAAA0FgFAAAAABqrAAAAAEBjFQAAAABorAIAAAAAjVUAAAAAoLEKAAAAADRWAQAAAIDGKgAAAADQWAUAAAAAGqsAAAAAQGMVAAAAAGisAgAAAACNVQAAAACgsQoAAAAANFYBAAAAgMYqAAAAANBYBQAAAAAaqwAAAABAYxUAAAAAaKwCAAAAAI1VAAAAAKCxCgAAAAA0VgEAAACAxioAAAAA0FgFAAAAABqrAAAAAEBjFQAAAABorAIAAAAAjVUAAAAAoLEKAAAAADRWAQAAAIDGKgAAAADQWAUAAAAAGqsAAAAAQGMVAAAAAGisAgAAAACNVQAAAACgsQoAAAAANFYBAAAAgMYqAAAAANBYBQAAAAAaqwAAAABAYxUAAAAAaKwCAAAAAI1VAAAAAKCxCgAAAAA0VgEAAACAxioAAAAA0FgFAAAAABqrAAAAAEBjFQAAAABorAIAAAAAjVUAAAAAoLEKAAAAADRWAQAAAIDGKgAAAADQWAUAAAAAGqsAAAAAQGMVAAAAAGisAgAAAACNVQAAAACgsQoAAAAANFYBAAAAgMYqAAAAANBYBQAAAAAaqwAAAABAYxUAAAAAaKwCAAAAAI1VAAAAAKCxCgAAAAA0VgEAAACAxioAAAAA0FgFAAAAABqrAAAAAEBjFQAAAABorAIAAAAAjVUAAAAAoLEKAAAAADRWAQAAAIDGKgAAAADQWAUAAAAAGqsAAAAAQGMVAAAAAGisAgAAAACNVQAAAACgsQoAAAAANFYBAAAAgMYqAAAAANBYBQAAAAAaqwAAAABAYxUAAAAAaKwCAAAAAI1VAAAAAKCxCgAAAAA0VgEAAACAxioAAAAA0FgFAAAAABqrAAAAAEBjFQAAAABorAIAAAAAjVUAAAAAoLEKAAAAADRWAQAAAIDGKgAAAADQWAUAAAAAGqsAAAAAQGMVAAAAAGisAgAAAACNVQAAAACgsQoAAAAANFYBAAAAgMYqAAAAANBYBQAAAAAaqwAAAABAYxUAAAAAaKwCAAAAAI1VAAAAAKCxCgAAAAA0VgEAAACAxioAAAAA0FgFAAAAABqrAAAAAEBjFQAAAABorAIAAAAAjVUAAAAAoLEKAAAAADRWAQAAAIDGKgAAAADQWAUAAAAAGqsAAAAAQGMVAAAAAGisAgAAAACNVQAAAACgsQoAAAAANFYBAAAAgMYqAAAAANBYBQAAAAAaqwAAAABAYxUAAAAAaKwCAAAAAI1VAAAAAKCxCgAAAAA0VgEAAACAxioAAAAA0FgFAAAAABqrAAAAAEBjFQAAAABorAIAAAAAjVUAAAAAoLEKAAAAADRWAQAAAIDGKgAAAADQWAUAAAAAGqsAAAAAQGMVAAAAAGisAgAAAACNVQAAAACgsQoAAAAANFYBAAAAgMYqAAAAANBYBQAAAAAaqwAAAABAYxUAAAAAaKwCAAAAAI1VAAAAAKCxCgAAAAA0VgEAAACAxioAAAAA0FgFAAAAABqrAAAAAEBjFQAAAABorAIAAAAAjVUAAAAAoLEKAAAAADT2PyyNtZwv4NrIAAAAAElFTkSuQmCC" alt="Example block output" width="600" height="400"/><h2 id="7.-G-computation-plug-in-(comparison)"><a class="docs-heading-anchor" href="#7.-G-computation-plug-in-(comparison)">7. G-computation plug-in (comparison)</a><a id="7.-G-computation-plug-in-(comparison)-1"></a><a class="docs-heading-anchor-permalink" href="#7.-G-computation-plug-in-(comparison)" title="Permalink"></a></h2><p>When you want a plug-in contrast rather than the LMTP EIF path:</p><pre><code class="language-julia hljs">using CausalTargeted, StableRNGs
+
+df, truth = simulate_linear_mtp(200; rng = StableRNG(14))
+res = run_gcomp(
+    df, :A, :Y;
+    covariates = [:W],
+    folds = 2,
+    learners = (:glm, :mean),
+    rng = StableRNG(15),
+)
+res.estimate, res.se</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(0.7531354823120187, 0.06721921309332739)</code></pre><p><strong>Graph (identification).</strong></p><pre><code class="language-julia hljs">using DAGMakie, CairoMakie
+
+fig, _, _ = dagplot_confounding([&quot;W&quot;, &quot;A&quot;, &quot;Y&quot;];
+    color_by = :adjustment,
+    exposure = 2,
+    outcome = 3,
+    adjustment = Set([1]),
+    title = &quot;G-computation — good control W&quot;,
+)
+fig</code></pre><img src="0b060d26.png" alt="Example block output" width="600" height="400"/><p><strong>Graph (total effect).</strong> Plug-in contrast on <code>A → Y</code>.</p><pre><code class="language-julia hljs">using Graphs: edges, src, dst
+
+g_te, _ = chain_graph([&quot;A&quot;, &quot;Y&quot;])
+fig, _, _ = dagplot_chain([&quot;A&quot;, &quot;Y&quot;];
+    elabels = structural_edge_labels(g_te, [&quot;TE\n$(round(res.estimate; digits = 2))&quot;]),
+    elabels_fontsize = 13,
+    elabels_distance = 14,
+    elabels_rotation = 0,
+    title = &quot;G-computation TE&quot;,
+)
+fig</code></pre><img src="25d751f3.png" alt="Example block output" width="600" height="400"/><h2 id="8.-Repeated-outcomes-under-a-static-treatment"><a class="docs-heading-anchor" href="#8.-Repeated-outcomes-under-a-static-treatment">8. Repeated outcomes under a static treatment</a><a id="8.-Repeated-outcomes-under-a-static-treatment-1"></a><a class="docs-heading-anchor-permalink" href="#8.-Repeated-outcomes-under-a-static-treatment" title="Permalink"></a></h2><p>Binary point treatment with several <span>$Y_t$</span> on the same units (wide layout). The runner returns a joint covariance so <span>$τ(t_3)-τ(t_2)$</span> is a Wald contrast, not a pair of independent tests.</p><pre><code class="language-julia hljs">using CausalTargeted, StableRNGs
+
+df, truth = simulate_repeated_outcome_ate(
+    200; T = 3, β_a = [0.1, 0.7, 0.9], rng = StableRNG(16),
+)
+res = run_repeated_outcome_msm(
+    df, :A, [:Y1, :Y2, :Y3];
+    baseline = [:W],
+    folds = 2,
+    learners = (:glm, :mean),
+    rng = StableRNG(17),
+)
+c = msm_contrast(res, 2, 1)
+(res.estimates, c.estimate, c.se)</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">([0.019522053106264984, 0.6635682690349569, 0.7788406207718414], 0.6440462159286919, 0.09308217192971485)</code></pre><p><strong>Graph (identification).</strong> Same backdoor set for each occasion (<span>$W$</span> confounds <span>$A$</span> and every <span>$Y_t$</span>).</p><pre><code class="language-julia hljs">using CausalDynamics, DAGMakie, CairoMakie</code></pre><pre><code class="language-julia hljs">g = @dag begin
+    W → A
+    W → Y1
+    W → Y2
+    W → Y3
+    A → Y1
+    A → Y2
+    A → Y3
+    exposure = A
+end
+ids = [identify(g, TotalEffectQuery(:A, y)) for y in (:Y1, :Y2, :Y3)]
+all(r -&gt; r.identifiable &amp;&amp; Set(r.adjustment) == Set([:W]), ids)</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">true</code></pre><pre><code class="language-julia hljs">fig, _, _ = dagplot_confounding([&quot;W&quot;, &quot;A&quot;, &quot;Y1&quot;];
+    color_by = :adjustment,
+    exposure = 2,
+    outcome = 3,
+    adjustment = Set([1]),
+    title = &quot;Good control W (each Yₜ)&quot;,
+)
+fig</code></pre><img src="f9eef266.png" alt="Example block output" width="600" height="400"/><p>A parametric treatment×time MSM projects the same IF estimates onto a design (for example linear time in <span>$τ$</span>, or a mean model <span>$m(t,a)$</span>):</p><pre><code class="language-julia hljs">pres = run_parametric_repeated_msm(
+    df, :A, [:Y1, :Y2, :Y3];
+    baseline = [:W],
+    design = :linear_time,
+    folds = 2,
+    learners = (:glm, :mean),
+    rng = StableRNG(18),
+)
+(pres.coef_names, pres.coefficients, pres.fitted_tau)</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">([:intercept, :time], [0.06705128385324756, 0.38975201998807574], [0.06705128385324756, 0.4568033038413233, 0.846555323829399])</code></pre><h2 id="9.-Discrete-and-categorical-treatments"><a class="docs-heading-anchor" href="#9.-Discrete-and-categorical-treatments">9. Discrete and categorical treatments</a><a id="9.-Discrete-and-categorical-treatments-1"></a><a class="docs-heading-anchor-permalink" href="#9.-Discrete-and-categorical-treatments" title="Permalink"></a></h2><p>Implements classification density-ratio LMTP for finite-support treatments (Díaz et al., 2023; Williams &amp; Díaz, 2023). Here a baseline confounder <code>W</code> (such as host body mass) affects both assignment to a three-level treatment (<code>&quot;control&quot;</code>, <code>&quot;low&quot;</code>, <code>&quot;high&quot;</code>) and an outcome <code>Y</code>. Passing <code>weight_truncation = false</code> requests uncapped EIF inference for static arms.</p><pre><code class="language-julia hljs">using CausalTargeted, DataFrames, StableRNGs
+
+rng = StableRNG(91)
+n = 240
+W = randn(rng, n)
+u = rand(rng, n)
+p_low = 1.0 ./ (1.0 .+ exp.(-0.5 .* W))
+A = [u[i] &lt; 0.35 ? &quot;control&quot; : (u[i] &lt; 0.35 + 0.35 * p_low[i] ? &quot;low&quot; : &quot;high&quot;) for i in 1:n]
+effect_a = [a == &quot;control&quot; ? 0.0 : (a == &quot;low&quot; ? 0.6 : 1.3) for a in A]
+Y = 1.0 .+ 0.5 .* W .+ effect_a .+ 0.4 .* randn(rng, n)
+df_cat = DataFrame(W = W, A = A, Y = Y)
+
+res_cat = run_discrete_lmtp_contrast(
+    df_cat, :A, :Y;
+    arm_hi = &quot;high&quot;,
+    arm_ref = &quot;control&quot;,
+    levels = [&quot;control&quot;, &quot;low&quot;, &quot;high&quot;],
+    baseline = [:W],
+    folds = 2,
+    learners_outcome = SMALL_N_SL_LEARNERS,
+    weight_truncation = false,
+    rng = StableRNG(92),
+)
+
+(
+    estimate = round(res_cat.estimate; digits = 3),
+    se = round(res_cat.se; digits = 3),
+    status = res_cat.inference_status,
+)</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(estimate = 1.307, se = 0.065, status = :available)</code></pre><h2 id="10.-Two-part-/-hurdle-biological-outcomes"><a class="docs-heading-anchor" href="#10.-Two-part-/-hurdle-biological-outcomes">10. Two-part / hurdle biological outcomes</a><a id="10.-Two-part-/-hurdle-biological-outcomes-1"></a><a class="docs-heading-anchor-permalink" href="#10.-Two-part-/-hurdle-biological-outcomes" title="Permalink"></a></h2><p>Many ecological and parasitological outcomes are zero-inflated: an individual is either uninfected (<code>infected = 0</code>) or infected (<code>infected = 1</code>) with a positive intensity (<code>log_eggs</code>). <code>run_two_part_discrete_lmtp_contrast</code> estimates the presence contrast on the full cohort and the conditional positive-only intensity contrast among infected rows using paired arm-score covariance.</p><pre><code class="language-julia hljs">using CausalTargeted, DataFrames, StableRNGs
+
+rng = StableRNG(101)
+n = 260
+W = randn(rng, n)
+p_trt = 1.0 ./ (1.0 .+ exp.(-0.4 .* W))
+A = [rand(rng) &lt; p_trt[i] ? &quot;treated&quot; : &quot;control&quot; for i in 1:n]
+p_inf = [1.0 / (1.0 + exp(-(0.4 + 0.5 * W[i] - (A[i] == &quot;treated&quot; ? 0.9 : 0.0)))) for i in 1:n]
+infected = [rand(rng) &lt; p_inf[i] ? 1.0 : 0.0 for i in 1:n]
+log_eggs = [
+    infected[i] == 1.0 ? (2.0 + 0.4 * W[i] - (A[i] == &quot;treated&quot; ? 0.6 : 0.0) + 0.3 * randn(rng)) : 0.0
+    for i in 1:n
+]
+df_hurdle = DataFrame(W = W, A = A, infected = infected, log_eggs = log_eggs)
+
+res_h = run_two_part_discrete_lmtp_contrast(
+    df_hurdle, :A;
+    presence = :infected,
+    intensity = :log_eggs,
+    arm_hi = &quot;treated&quot;,
+    arm_ref = &quot;control&quot;,
+    levels = [&quot;control&quot;, &quot;treated&quot;],
+    baseline = [:W],
+    folds = 2,
+    learners_outcome = SMALL_N_SL_LEARNERS,
+    weight_truncation = false,
+    rng = StableRNG(102),
+)
+
+(
+    presence_diff = round(res_h.presence.estimate; digits = 3),
+    intensity_diff = round(res_h.intensity.estimate; digits = 3),
+)</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(presence_diff = -0.223, intensity_diff = -0.578)</code></pre><h2 id="11.-Discrete-time-survival-(run_survival_lmtp)"><a class="docs-heading-anchor" href="#11.-Discrete-time-survival-(run_survival_lmtp)">11. Discrete-time survival (<code>run_survival_lmtp</code>)</a><a id="11.-Discrete-time-survival-(run_survival_lmtp)-1"></a><a class="docs-heading-anchor-permalink" href="#11.-Discrete-time-survival-(run_survival_lmtp)" title="Permalink"></a></h2><p>This example estimates discrete-time event-free survival under a longitudinal modified treatment policy. Each wave records a continuous exposure (<code>A1</code>, <code>A2</code>) and an event-free indicator (<code>S1</code>, <code>S2</code>, where <code>1</code> means still alive). See the <a href="../tutorial-event-time/">event-time tutorial</a> for cumulative incidence with a competing event. <a href="https://doi.org/10.1007/s10985-023-09606-7">Díaz, Hoffman &amp; Hejazi (2024)</a></p><pre><code class="language-julia hljs">using CausalTargeted, DataFrames, StableRNGs
+
+rng = StableRNG(111)
+n = 220
+W = randn(rng, n)
+A1 = 0.4 .* W .+ randn(rng, n)
+p_s1 = 1.0 ./ (1.0 .+ exp.(-(1.2 .+ 0.3 .* W .+ 0.5 .* A1)))
+S1 = Float64.(rand(rng, n) .&lt; p_s1)
+A2 = 0.5 .* A1 .+ 0.3 .* W .+ randn(rng, n)
+p_s2 = 1.0 ./ (1.0 .+ exp.(-(1.0 .+ 0.3 .* W .+ 0.5 .* A2)))
+S2 = S1 .* Float64.(rand(rng, n) .&lt; p_s2)
+df_surv = DataFrame(W = W, A1 = A1, S1 = S1, A2 = A2, S2 = S2)
+
+res_s0 = run_survival_lmtp(
+    df_surv, [:A1, :A2], [:S1, :S2];
+    baseline = [:W], delta = 0.0, folds = 2,
+    learners = SMALL_N_SL_LEARNERS, rng = StableRNG(112),
+)
+res_s1 = run_survival_lmtp(
+    df_surv, [:A1, :A2], [:S1, :S2];
+    baseline = [:W], delta = 0.5, folds = 2,
+    learners = SMALL_N_SL_LEARNERS, rng = StableRNG(112),
+)
+
+(
+    surv_natural = round(res_s0.estimate; digits = 3),
+    surv_shifted = round(res_s1.estimate; digits = 3),
+)</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(surv_natural = 0.582, surv_shifted = 0.639)</code></pre><h2 id="12.-Multiplicative-and-threshold-shift-policies"><a class="docs-heading-anchor" href="#12.-Multiplicative-and-threshold-shift-policies">12. Multiplicative and threshold shift policies</a><a id="12.-Multiplicative-and-threshold-shift-policies-1"></a><a class="docs-heading-anchor-permalink" href="#12.-Multiplicative-and-threshold-shift-policies" title="Permalink"></a></h2><p>Beyond additive shifts, <code>CausalTargeted</code> provides multiplicative scaling (<code>multiplicative_shift_policy</code>) and threshold policies (<code>threshold_shift_policy</code>, &quot;raise exposure to at least <code>c</code>&quot;) for realistic biological interventions (Díaz &amp; van der Laan, 2012; Díaz et al., 2023).</p><pre><code class="language-julia hljs">using CausalTargeted
+
+a = [0.4, 0.8, 1.2, 1.8, 2.5]
+pol_mult = multiplicative_shift_policy()
+pol_thr = threshold_shift_policy()
+
+(
+    original = a,
+    scaled_down_20pct = round.(apply_policy_values(a, -0.2, pol_mult); digits = 2),
+    threshold_bump_below_median = round.(apply_policy_values(a, 0.5, pol_thr); digits = 2),
+)</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(original = [0.4, 0.8, 1.2, 1.8, 2.5], scaled_down_20pct = [0.42, 0.64, 0.96, 1.44, 2.0], threshold_bump_below_median = [0.81, 1.21, 1.2, 1.8, 2.47])</code></pre><h2 id="13.-Hierarchical-Bayesian-g-computation-(clustered-units)"><a class="docs-heading-anchor" href="#13.-Hierarchical-Bayesian-g-computation-(clustered-units)">13. Hierarchical Bayesian g-computation (clustered units)</a><a id="13.-Hierarchical-Bayesian-g-computation-(clustered-units)-1"></a><a class="docs-heading-anchor-permalink" href="#13.-Hierarchical-Bayesian-g-computation-(clustered-units)" title="Permalink"></a></h2><p>When biological units are grouped in cages, pens, litters, or clinics and sample sizes are small, <code>fit_bayesian_cluster_gcomp</code> fits a one-level random-intercept Gaussian model via structured variational inference and evaluates marginal policy contrasts with <code>bayesian_policy_contrast</code>. See also <a href="../bayesian/">Bayesian Gaussian estimation</a> and <a href="../bayesian_logistic/">Bayesian logistic estimation</a>.</p><pre><code class="language-julia hljs">using CausalTargeted, DataFrames, LinearAlgebra, StableRNGs
+
+rng = StableRNG(131)
+n_clusters, per_cluster = 12, 8
+n = n_clusters * per_cluster
+cage = repeat(1:n_clusters, inner = per_cluster)
+b_cage = 0.6 .* randn(rng, n_clusters)
+W = randn(rng, n)
+A = [rand(rng) &lt; (1.0 / (1.0 + exp(-0.3 * W[i]))) ? &quot;treated&quot; : &quot;control&quot; for i in 1:n]
+Y = 1.5 .+ 0.7 .* (A .== &quot;treated&quot;) .+ 0.4 .* W .+ b_cage[cage] .+ 0.5 .* randn(rng, n)
+df_cl = DataFrame(cage = cage, W = W, A = A, Y = Y)
+
+# Design has intercept + treatment indicator + W (3 parameters)
+prior = ClusterGaussianPrior(;
+    mean = zeros(3),
+    covariance = Matrix(4.0 * I, 3, 3),
+    residual_shape = 2.0,
+    residual_scale = 1.0,
+    cluster_shape = 2.0,
+    cluster_scale = 1.0,
+)
+
+fit = fit_bayesian_cluster_gcomp(df_cl, :Y, :A, [:W]; cluster = :cage, prior = prior)
+pol_hi = discrete_static_policy(&quot;treated&quot;; levels = [&quot;control&quot;, &quot;treated&quot;])
+pol_lo = discrete_static_policy(&quot;control&quot;; levels = [&quot;control&quot;, &quot;treated&quot;])
+
+c_hi = bayesian_policy_contrast(fit, df_cl, pol_hi; deltas = [1.0], n_draws = 500, rng = StableRNG(132))
+c_lo = bayesian_policy_contrast(fit, df_cl, pol_lo; deltas = [1.0], n_draws = 500, rng = StableRNG(132))
+(
+    status = fit.status,
+    shift_vs_obs_treated = round(c_hi.mean[1]; digits = 3),
+    shift_vs_obs_control = round(c_lo.mean[1]; digits = 3),
+)</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(status = :converged, shift_vs_obs_treated = 0.354, shift_vs_obs_control = -0.326)</code></pre><h2 id="Next-steps"><a class="docs-heading-anchor" href="#Next-steps">Next steps</a><a id="Next-steps-1"></a><a class="docs-heading-anchor-permalink" href="#Next-steps" title="Permalink"></a></h2><table><tr><th style="text-align: right">Topic</th><th style="text-align: right">Page</th></tr><tr><td style="text-align: right">Literature ↔ API map</td><td style="text-align: right"><a href="../methods/">Methods and literature</a></td></tr><tr><td style="text-align: right">Missingness strata and certificates</td><td style="text-align: right"><a href="../missingness/">Missingness</a></td></tr><tr><td style="text-align: right">Conservation / ecology defaults</td><td style="text-align: right"><a href="../small_n/">Small-<em>n</em> checklist</a></td></tr><tr><td style="text-align: right">Real and semi-synthetic cohorts</td><td style="text-align: right"><a href="../stress_validation/">Stress validation</a></td></tr><tr><td style="text-align: right">Symbol index</td><td style="text-align: right"><a href="../api/">API overview</a></td></tr><tr><td style="text-align: right">Narrative book</td><td style="text-align: right"><a href="https://simonab.github.io/causal-dynamics-book/">CDCS</a></td></tr></table></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../orientation/">« Choosing an approach</a><a class="docs-footer-nextpage" href="../tutorial-policy/">Estimate a continuous exposure shift »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Wednesday 30 December 2026 12:16">Wednesday 30 December 2026</span>. Using Julia version 1.13.6.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
