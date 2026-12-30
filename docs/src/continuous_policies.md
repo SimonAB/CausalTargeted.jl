@@ -132,11 +132,78 @@ metadata(report, "direction_status")
 ```
 
 The 0.05 SD spacing, 75% minimum shifted and two-thirds minimum relative ESS
-are example settings. The screen chooses the shift with the largest absolute
-achieved mean separately for increases and decreases among candidates that
-meet both minima. If you use the screen to choose a policy from the data,
+are example settings. The default `loss_components = (:magnitude,)` selects
+the largest absolute achieved mean shift separately for increases and decreases
+among candidates that meet both minima. A single component needs no
+normalisation. Specifying both defaults explicitly preserves the seven
+columns, selected rows and direction metadata of the original screen.
+
+```julia
+explicit = screen_feasible_additive_shifts(data, :A; baseline = [:W], policy,
+    deltas = -1.0:0.05:1.0, min_fraction_shifted = 0.75, min_relative_ess = 2 / 3,
+    loss_components = (:magnitude,), method = :adaptive_normalisation)
+@assert isequal(report, explicit)
+@assert metadata(report) == metadata(explicit)
+```
+
+The trailing comma in `(:magnitude,)` creates a one-element tuple.
+If you use the screen to choose a policy from the data,
 accounting for that choice in subsequent effect inference is a separate
 question from inference for a prespecified policy.
+
+#### Adaptive normalisation
+
+Choose two or more components to activate adaptive normalisation.
+The example below balances achieved change, weight dispersion and intervention
+burden. Both eligibility thresholds still apply. Selection uses the same
+exposure fits and requires no outcome model.
+
+```julia
+adaptive = screen_feasible_additive_shifts(data, :A; baseline = [:W], policy,
+    deltas = -1.0:0.05:1.0, min_fraction_shifted = 0.75, min_relative_ess = 2 / 3,
+    loss_components = (:magnitude, :dispersion, :burden))
+adaptive[adaptive.selected, [:delta, :effective_shift, :relative_ess, :selection_loss]]
+metadata(adaptive, "loss_weights")
+```
+
+Within each direction, `method = :adaptive_normalisation` minimises the sum
+of the chosen standardised losses. Choose any distinct subset of these terms.
+
+| Component | Loss before standardisation | Interpretation |
+|:---|:---|:---|
+| `:magnitude` | `-abs(effective_shift) / policy.sd_scale` | Reward a larger achieved change in SD units |
+| `:dispersion` | `1 / relative_ess - 1` | Penalise concentrated density ratios |
+| `:burden` | `fraction_shifted * delta^2` | Penalise the mean squared individual change in SD units |
+| `:coverage` | `(1 - fraction_shifted)^2` | Penalise leaving more people unchanged |
+
+With multiple components, each loss is centred and divided by its sample SD across distinct
+eligible nominal shifts with nonzero achieved change in that direction.
+The reported weights are the inverse SDs. Effectively constant components
+receive zero weight. A sole candidate has standardised loss zero.
+With any specification other than `(:magnitude,)`, the report adds
+`selection_loss` and `loss_weights` metadata. A single term uses its raw loss
+and weight one. Ties favour smaller absolute nominal shifts, then input order.
+Unscored rows have `NaN` loss. An empty direction has `nothing` for its weights.
+
+Equal weight per SD is a modelling choice. The grid and eligibility thresholds
+affect the weights, and correlated penalties can favour small interventions.
+Compare losses only within the same direction and candidate set.
+
+For custom losses, pass a named tuple of functions. This example rewards
+achieved change and penalises coverage below 90%, keeping both hard minima.
+
+```julia
+coverage = screen_feasible_additive_shifts(data, :A; baseline = [:W], policy,
+    deltas = -1.0:0.05:1.0, min_fraction_shifted = 0.75, min_relative_ess = 2 / 3,
+    loss_components = (
+        magnitude = r -> -abs(r.effective_shift) / policy.sd_scale,
+        limited_coverage = r -> max(0, 0.9 - r.fraction_shifted)^2,
+    ))
+```
+
+Each function receives a named tuple with `delta`, `effective_shift`,
+`fraction_shifted`, `ess` and `relative_ess`. Return a finite real number
+and keep the functions independent of outcomes.
 
 ### Smooth bounded logit shift
 

@@ -68,9 +68,96 @@ function positivity_report(
     return DataFrame(rows)
 end
 
+function _shift_loss_components(components, policy)
+    # Compare achieved changes directly for the published magnitude-only rule.
+    # Dividing by sd_scale could round distinct changes to the same value.
+    components === (:magnitude,) && return nothing
+    if components isa NamedTuple && !isempty(components)
+        all(f -> f isa Function, components) ||
+            throw(ArgumentError("named loss_components must contain functions"))
+        return components
+    end
+    components isa Tuple{Vararg{Symbol}} && !isempty(components) || throw(ArgumentError(
+        "loss_components must be a non-empty tuple of symbols or a named tuple of functions",
+    ))
+    allunique(components) || throw(ArgumentError("loss_components must be distinct"))
+    builtins = (
+        magnitude = r -> -abs(r.effective_shift) / policy.sd_scale,
+        dispersion = r -> inv(r.relative_ess) - 1,
+        burden = r -> r.fraction_shifted * r.delta^2,
+        coverage = r -> (1 - r.fraction_shifted)^2,
+    )
+    for name in components
+        haskey(builtins, name) || throw(ArgumentError(
+            "unknown loss component $name, expected one of $(keys(builtins))",
+        ))
+    end
+    return NamedTuple{components}(builtins)
+end
+
+function _adaptive_shift_loss!(report, candidates, components)
+    # Repeated grid entries should not change the scale of any component.
+    indices = unique(i -> report.delta[i], candidates)
+    fields = [:delta, :effective_shift, :fraction_shifted, :ess, :relative_ess]
+    rows = NamedTuple.(eachrow(view(report, indices, fields)))
+    losses = zeros(length(rows))
+    weights = map(components) do component
+        values = map(rows) do row
+            value = component(row)
+            value isa Real && isfinite(Float64(value)) || throw(ArgumentError(
+                "loss components must return finite real values (delta = $(row.delta))",
+            ))
+            Float64(value)
+        end
+        if length(components) == 1
+            losses .= values
+            return 1.0
+        end
+        lo, hi = extrema(values)
+        isapprox(lo, hi; atol = eps(Float64), rtol = sqrt(eps(Float64))) && return 0.0
+        # Rescale before squaring deviations so large finite costs do not overflow.
+        unit = max(abs(lo), abs(hi))
+        values ./= unit
+        centre = mean(values)
+        scale = std(values; mean = centre)
+        losses .+= (values .- centre) ./ scale
+        return inv(scale) / unit
+    end
+    by_delta = Dict(report.delta[indices] .=> losses)
+    for i in candidates
+        report.selection_loss[i] = by_delta[report.delta[i]]
+    end
+    return weights
+end
+
+function _select_feasible_shifts!(report, components)
+    scored = !isnothing(components)
+    scored && (report.selection_loss = fill(NaN, nrow(report)))
+    results = map((1, -1)) do direction
+        candidates = findall(report.eligible .& (direction .* report.effective_shift .> 0))
+        isempty(candidates) && return (status = :no_eligible_candidate, weights = nothing)
+        weights = scored ? _adaptive_shift_loss!(report, candidates, components) : nothing
+        best = if scored
+            argmin(i -> (report.selection_loss[i], abs(report.delta[i])), candidates)
+        else
+            argmax(i -> (abs(report.effective_shift[i]), -abs(report.delta[i])), candidates)
+        end
+        report.selected[best] = true
+        return (status = :selected, weights = weights)
+    end
+    metadata!(report, "direction_status",
+        (increase = results[1].status, decrease = results[2].status); style = :note)
+    if scored
+        metadata!(report, "loss_weights",
+            (increase = results[1].weights, decrease = results[2].weights); style = :note)
+    end
+    return report
+end
+
 """
     screen_feasible_additive_shifts(data, trt; baseline, policy, deltas,
-        min_fraction_shifted, min_relative_ess, folds, learners_trt, rng) -> DataFrame
+        min_fraction_shifted, min_relative_ess, loss_components = (:magnitude,),
+        method = :adaptive_normalisation, folds, learners_trt, rng) -> DataFrame
 
 Screen a grid of nominal shifts (`delta`, in fixed SD units) for a
 `FeasibleAdditiveShiftPolicy`. Supply complete exposure and adjustment columns,
@@ -82,10 +169,25 @@ Rows follow the supplied grid and report `effective_shift` (signed mean change
 on the exposure scale), `fraction_shifted`, `ess`, `relative_ess = ess / n`,
 `eligible` and `selected`. Both minima are inclusive and must lie in `[0, 1]`.
 If the ratios are unrepresentable or all zero, ESS is `NaN` and the shift is
-ineligible. In each direction, select the eligible shift with the largest
-absolute mean change, breaking ties by the smaller absolute `delta`. Zero
-shifts are never selected. Read `metadata(report, "direction_status")` for the
+ineligible. The default `loss_components = (:magnitude,)` selects the largest
+absolute achieved mean change in each direction. Break ties by smaller
+absolute `delta` and exclude zero achieved shifts from selection.
+Read `metadata(report, "direction_status")` for the
 `increase` and `decrease` statuses (`:selected` or `:no_eligible_candidate`).
+
+Choose a tuple of distinct components from `:magnitude` (negative absolute
+achieved shift in SD units), `:dispersion` (`1 / relative_ess - 1`), `:burden`
+(`fraction_shifted * delta^2`) and `:coverage` (`(1 - fraction_shifted)^2`).
+Alternatively, supply a named tuple of functions returning finite real losses
+from the diagnostic fields `delta`, `effective_shift`, `fraction_shifted`,
+`ess` and `relative_ess`.
+
+With multiple components, `method = :adaptive_normalisation` minimises the
+sum of losses standardised across distinct eligible nonzero shifts within
+each direction. A single component is minimised without standardisation.
+Only non-default component specifications add `selection_loss` (`NaN` for
+unscored rows) and `metadata(report, "loss_weights")` (inverse sample SDs,
+zero for constant terms, one for a single term, `nothing` for an empty direction).
 
 ESS measures weight concentration as an overlap diagnostic. Choosing a policy
 from the data raises a separate inference question from estimating the effect
@@ -99,12 +201,18 @@ function screen_feasible_additive_shifts(
     deltas,
     min_fraction_shifted::Real,
     min_relative_ess::Real,
+    loss_components = (:magnitude,),
+    method::Symbol = :adaptive_normalisation,
     folds::Int = mtp_settings().folds,
     learners_trt = DEFAULT_SL_LEARNERS,
     rng::AbstractRNG = StableRNG(42),
 )
     0 <= min_fraction_shifted <= 1 || throw(ArgumentError("min_fraction_shifted must lie in [0, 1]"))
     0 <= min_relative_ess <= 1 || throw(ArgumentError("min_relative_ess must lie in [0, 1]"))
+    method === :adaptive_normalisation || throw(ArgumentError(
+        "unknown method $method, expected :adaptive_normalisation",
+    ))
+    components = _shift_loss_components(loss_components, policy)
     grid = collect(Float64, deltas)
     isempty(grid) && throw(ArgumentError("deltas must contain at least one candidate"))
     steps = _policy_requested_shift.(Ref(policy), grid)
@@ -157,16 +265,7 @@ function screen_feasible_additive_shifts(
         eligible = fraction_shifted >= min_fraction_shifted && relative_ess >= min_relative_ess
         return (; delta, effective_shift, fraction_shifted, ess, relative_ess, eligible, selected = false)
     end
-    report = DataFrame(rows)
-    status = map((1, -1)) do direction
-        candidates = findall(report.eligible .& (direction .* report.effective_shift .> 0))
-        isempty(candidates) && return :no_eligible_candidate
-        best = argmax(i -> (abs(report.effective_shift[i]), -abs(report.delta[i])), candidates)
-        report.selected[best] = true
-        return :selected
-    end
-    metadata!(report, "direction_status", (increase = status[1], decrease = status[2]); style = :note)
-    return report
+    return _select_feasible_shifts!(DataFrame(rows), components)
 end
 
 """
