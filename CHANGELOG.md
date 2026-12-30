@@ -5,6 +5,18 @@ All notable changes to CausalTargeted.jl will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.14] - 2026-12-30
+
+### Added
+
+- Per-policy weight diagnostics `propensity_diagnostics.by_policy` (`alpha0`, `alpha1`) in `run_partial_interference`, reporting `alpha`, `cluster_ess`, `max_weight_share`, `dominant_cluster`, and `n_dominant` alongside existing top-level fields.
+- `on_missing_adjustment = :refuse` (default) / `:exploratory` in `run_estimation_plan` so missing certified adjustment columns halt automatically unless exploratory execution is explicitly requested.
+
+### Fixed
+
+- Validate `SelectionCertificate` `(treatment, outcome)` against the planned query in `plan_selection_estimation`.
+- Guard `_nnloglik_fit` against floating-point Armijo line-search plateaus on small-$K$ folds and fall back to the best single base learner by log-loss (with a warning) in `_nnloglik_weights` if optimisation still fails.
+
 ## [0.9.13] - 2026-12-30
 
 - Support GraphPPL 5 with RxInfer 6.4 alongside the earlier GraphPPL 4 integration.

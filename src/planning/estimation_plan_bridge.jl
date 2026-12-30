@@ -55,12 +55,17 @@ supplies defaults from `nrow(df)` and `plan.engine`.
 
 A plan whose `identifiable` flag is `false` is **refused** by default
 (`on_unidentified = :refuse`): the estimator would otherwise compute a number
-that the certificate does not license as a causal contrast. Pass
-`on_unidentified = :exploratory` to run anyway; the returned NamedTuple then
-carries `identifiable = false` and
-`identification_status = :not_identified_by_procedure` so the status travels
-with the estimate instead of living only in a log line. Identified plans return
-`identification_status = :identified` (CausalDynamics
+that the certificate does not license as a causal contrast. Likewise, a plan
+with non-empty `missing_columns` is **refused** by default
+(`on_missing_adjustment = :refuse`), and a `SelectionCertificate` whose
+recorded `(treatment, outcome)` disagrees with the planned query is rejected
+with an `ArgumentError`. Pass `on_unidentified = :exploratory` or
+`on_missing_adjustment = :exploratory` to run anyway; the returned NamedTuple
+then carries `identifiable = false` and
+`identification_status = :not_identified_by_procedure` (plus
+`selection_recoverable = false` when certified columns are missing) so the
+status travels with the estimate instead of living only in a log line.
+Identified plans return `identification_status = :identified` (CausalDynamics
 `IDENTIFICATION_STATUSES`).
 """
 function run_estimation_plan(
@@ -74,10 +79,14 @@ function run_estimation_plan(
     learners_outcome = nothing,
     rng = nothing,
     on_unidentified::Symbol = :refuse,
+    on_missing_adjustment::Symbol = :refuse,
     kwargs...,
 )
     on_unidentified in (:refuse, :exploratory) || throw(ArgumentError(
         "on_unidentified must be :refuse or :exploratory; got :$on_unidentified",
+    ))
+    on_missing_adjustment in (:refuse, :exploratory) || throw(ArgumentError(
+        "on_missing_adjustment must be :refuse or :exploratory; got :$on_missing_adjustment",
     ))
     if !est_plan.identifiable
         if on_unidentified === :refuse
@@ -90,22 +99,31 @@ function run_estimation_plan(
         end
         @warn("EstimationPlan not graphically identifiable; running as exploratory: $est_plan")
     end
-    if est_plan.selection_certificate !== nothing && !est_plan.selection_certificate.recoverable
-        throw(ArgumentError(
-            "SelectionCertificate is not recoverable (status=:" *
-            "$(est_plan.selection_certificate.status)); refusing to estimate: " *
-            "$(est_plan.selection_certificate.note)",
-        ))
+    if est_plan.selection_certificate !== nothing
+        _validate_selection_certificate(est_plan.selection_certificate, est_plan.treatment, est_plan.outcome)
     end
-    identification_status = est_plan.identifiable ? :identified : :not_identified_by_procedure
+    if !isempty(est_plan.missing_columns)
+        if on_missing_adjustment === :refuse
+            throw(ArgumentError(
+                "Required adjustment column(s) missing from panel: $(est_plan.missing_columns); " *
+                "refusing to estimate. Pass `on_missing_adjustment = :exploratory` to run with " *
+                "missing covariates dropped (tagged identification_status = :not_identified_by_procedure).",
+            ))
+        end
+        @warn("Adjustment columns missing from panel; running as exploratory: $(est_plan.missing_columns)")
+    end
+    effective_identifiable = est_plan.identifiable && isempty(est_plan.missing_columns)
+    identification_status = effective_identifiable ? :identified : :not_identified_by_procedure
+    selection_missing = est_plan.selection_certificate !== nothing &&
+        any(c -> c in est_plan.missing_columns, est_plan.selection_certificate.adjustment_set)
     selection_tags = est_plan.selection_certificate === nothing ? NamedTuple() : (;
-        selection_recoverable = est_plan.selection_certificate.recoverable,
-        selection_status = est_plan.selection_certificate.status,
+        selection_recoverable = est_plan.selection_certificate.recoverable && !selection_missing,
+        selection_status = selection_missing ? :missing_adjustment_columns : est_plan.selection_certificate.status,
         handle_missing = est_plan.handle_missing,
     )
     tag = result -> merge(result, (;
         identification_status = identification_status,
-        identifiable = est_plan.identifiable,
+        identifiable = effective_identifiable,
     ), selection_tags)
     if est_plan.estimability === :underpowered
         @warn("Empirical support below threshold: min_complete_n=$(est_plan.min_complete_n)")
@@ -118,9 +136,6 @@ function run_estimation_plan(
             "EstimationPlan has no complete cases across analysis columns " *
             "(min_complete_n=$(something(est_plan.min_complete_n, 0)))",
         ))
-    end
-    if !isempty(est_plan.missing_columns)
-        @warn("Adjustment columns missing from panel: $(est_plan.missing_columns)")
     end
 
     opts = _estimation_plan_runner_opts(df, est_plan)

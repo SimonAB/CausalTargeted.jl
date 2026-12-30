@@ -115,11 +115,29 @@ function _targeted_engine_for_query(
     return :lmtp_grid
 end
 
-function _validate_selection_certificate(cert::_SelectionCertT)
+function _validate_selection_certificate(
+    cert::_SelectionCertT,
+    treatment::Union{Nothing, Symbol} = nothing,
+    outcome::Union{Nothing, Symbol} = nothing,
+)
     cert.recoverable || throw(ArgumentError(
         "SelectionCertificate is not recoverable (status=:$(cert.status)); " *
         "refusing estimation to avoid unrecoverable selection bias: $(cert.note)",
     ))
+    if treatment !== nothing && hasproperty(cert, :treatment) && cert.treatment !== nothing &&
+       cert.treatment !== treatment
+        throw(ArgumentError(
+            "SelectionCertificate treatment :$(cert.treatment) does not match plan treatment :$treatment; " *
+            "refusing to reuse a certificate across mismatched queries.",
+        ))
+    end
+    if outcome !== nothing && hasproperty(cert, :outcome) && cert.outcome !== nothing &&
+       cert.outcome !== outcome
+        throw(ArgumentError(
+            "SelectionCertificate outcome :$(cert.outcome) does not match plan outcome :$outcome; " *
+            "refusing to reuse a certificate across mismatched queries.",
+        ))
+    end
     return cert
 end
 
@@ -188,7 +206,7 @@ function plan_targeted_estimation(
     weight_truncation::Union{Nothing, Bool} = nothing,
 )
     if selection_certificate !== nothing
-        _validate_selection_certificate(selection_certificate)
+        _validate_selection_certificate(selection_certificate, query.treatment, query.outcome)
     end
     inputs = CausalDynamics.resolve_panel_query(
         unrolling, query, column_names; missingness, skip, name_fn, outcome_specs,
@@ -270,7 +288,7 @@ function plan_selection_estimation(
     identifiable::Bool = true,
     strategy::Symbol = :selection_ipcw,
 )
-    _validate_selection_certificate(cert)
+    _validate_selection_certificate(cert, treatment, outcome)
     handle_missing in (:ipcw, :ipcw_impute) || throw(ArgumentError(
         "plan_selection_estimation requires handle_missing = :ipcw or :ipcw_impute; got :$handle_missing",
     ))

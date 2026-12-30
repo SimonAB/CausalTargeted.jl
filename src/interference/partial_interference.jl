@@ -113,6 +113,36 @@ function _cluster_weight_stats(log_w::AbstractVector{Float64})
     return ess, max_share
 end
 
+function _policy_cluster_detail(
+    log_w::AbstractVector{Float64},
+    cluster_ids::AbstractVector,
+    cluster_rows::AbstractVector{<:AbstractVector{Int}},
+    alpha::Float64,
+)
+    m = maximum(log_w)
+    w = exp.(log_w .- m)
+    s1 = sum(w)
+    s2 = sum(abs2, w)
+    cluster_ess = s2 > 0.0 ? (s1 * s1) / s2 : 0.0
+    if s1 > 0.0
+        idx = argmax(w)
+        max_weight_share = w[idx] / s1
+        dominant_cluster = cluster_ids[idx]
+        n_dominant = length(cluster_rows[idx])
+    else
+        max_weight_share = 1.0
+        dominant_cluster = isempty(cluster_ids) ? nothing : first(cluster_ids)
+        n_dominant = isempty(cluster_rows) ? 0 : length(first(cluster_rows))
+    end
+    return (;
+        alpha,
+        cluster_ess,
+        max_weight_share,
+        dominant_cluster,
+        n_dominant,
+    )
+end
+
 function _hajek_cluster_mean_ic(
     log_weights::AbstractVector{Float64},
     outcome_contributions::AbstractVector{Float64},
@@ -318,7 +348,9 @@ Returns a `NamedTuple` containing effect summaries (`direct_alpha1`,
 `cluster_ic`, `K`, `n_obs`, `cluster_ids`, `allocation_probs`, `level`, `clip`,
 `handle_missing`, `propensity`, `propensity_diagnostics`
 (`min_propensity`, `max_propensity`, `cluster_ess`, `max_weight_share`,
-`positivity_ok`), and `method = :partial_interference_ipw`.
+`positivity_ok`, and `by_policy = (alpha0 = ..., alpha1 = ...)` with per-policy
+`alpha`, `cluster_ess`, `max_weight_share`, `dominant_cluster`, `n_dominant`),
+and `method = :partial_interference_ipw`.
 """
 function run_partial_interference(
     data::AbstractDataFrame,
@@ -591,8 +623,10 @@ function run_partial_interference(
     mu_a0, phi_a0 = _hajek_cluster_mean_ic(log_w0, marginal_outcome, marginal_fraction, S, S_tilde, I_theta_inv, "μ(α0)")
     mu_a1, phi_a1 = _hajek_cluster_mean_ic(log_w1, marginal_outcome, marginal_fraction, S, S_tilde, I_theta_inv, "μ(α1)")
 
-    ess0, share0 = _cluster_weight_stats(log_w0)
-    ess1, share1 = _cluster_weight_stats(log_w1)
+    detail0 = _policy_cluster_detail(log_w0, cluster_ids, cluster_rows, Float64(alpha0))
+    detail1 = _policy_cluster_detail(log_w1, cluster_ids, cluster_rows, Float64(alpha1))
+    ess0, share0 = detail0.cluster_ess, detail0.max_weight_share
+    ess1, share1 = detail1.cluster_ess, detail1.max_weight_share
     min_propensity = minimum(e_hat)
     max_propensity = maximum(e_hat)
     cluster_ess = min(ess0, ess1)
@@ -608,6 +642,7 @@ function run_partial_interference(
         cluster_ess,
         max_weight_share,
         positivity_ok,
+        by_policy = (alpha0 = detail0, alpha1 = detail1),
     )
 
     de1_res = _interference_summary(mu_1_a1 - mu_0_a1, phi_1_a1 .- phi_0_a1, K, Float64(level); block_groups)

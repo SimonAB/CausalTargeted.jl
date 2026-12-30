@@ -284,11 +284,16 @@ function _nnloglik_fit(
         previous_beta .= beta
         previous_gradient .= gradient
         accepted = false
+        plateau = false
         trial_beta = similar(beta)
         trial_objective = objective
         for _ in 1:60
             trial_beta .= max.(0.0, beta .- step .* gradient)
             direction = trial_beta .- beta
+            if maximum(abs, direction) <= 1e-15 * max(1.0, maximum(abs, beta))
+                plateau = true
+                break
+            end
             trial_objective = _nnloglik_objective(trial_beta, Xlogit, y, obs_weights)
             if isfinite(trial_objective) &&
                trial_objective <= objective + 1e-4 * sum(gradient .* direction)
@@ -297,9 +302,21 @@ function _nnloglik_fit(
             end
             step *= 0.5
         end
-        accepted || error(
-            "NNloglik optimisation failed to find a finite descent step at iteration $iteration",
-        )
+        if !accepted
+            # Near a boundary optimum on small folds, floating-point rounding can
+            # stall the Armijo line search even though the objective is at a
+            # numerical plateau.
+            if plateau || (
+                isfinite(trial_objective) &&
+                trial_objective <= objective + 1e-12 * max(1.0, abs(objective))
+            )
+                converged = true
+                break
+            end
+            error(
+                "NNloglik optimisation failed to find a finite descent step at iteration $iteration",
+            )
+        end
 
         beta .= trial_beta
         objective = trial_objective
@@ -325,12 +342,50 @@ function _nnloglik_fit(
     )
 end
 
+function _best_single_learner_weights(
+    Z::AbstractMatrix{<:Real},
+    y::AbstractVector{<:Real};
+    weights::Union{Nothing, AbstractVector{<:Real}} = nothing,
+    trim::Real = NNLOGLIK_TRIM,
+)
+    n, k = size(Z)
+    obs_weights = weights === nothing ? fill(1.0, n) : Float64.(weights)
+    Xlogit = _trim_logit_predictions(Z; trim = trim)
+    best_j = 1
+    best_obj = Inf
+    e = zeros(Float64, k)
+    for j in 1:k
+        fill!(e, 0.0)
+        e[j] = 1.0
+        obj = _nnloglik_objective(e, Xlogit, Float64.(y), obs_weights)
+        if isfinite(obj) && obj < best_obj
+            best_obj = obj
+            best_j = j
+        end
+    end
+    w = zeros(Float64, k)
+    w[best_j] = 1.0
+    return w
+end
+
 function _nnloglik_weights(
     Z::AbstractMatrix{<:Real},
     y::AbstractVector{<:Real};
     kwargs...,
 )
-    return _nnloglik_fit(Z, y; kwargs...).weights
+    try
+        return _nnloglik_fit(Z, y; kwargs...).weights
+    catch err
+        err isa ArgumentError && rethrow(err)
+        err isa DimensionMismatch && rethrow(err)
+        @warn "NNloglik optimisation failed ($(sprint(showerror, err))); falling back to best single base learner by log-loss."
+        return _best_single_learner_weights(
+            Z,
+            y;
+            weights = get(kwargs, :weights, nothing),
+            trim = get(kwargs, :trim, NNLOGLIK_TRIM),
+        )
+    end
 end
 
 """Combine probability columns as a convex combination of their logits."""
