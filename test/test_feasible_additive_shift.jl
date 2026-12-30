@@ -170,9 +170,11 @@ end
     @test !any(report.selected)
 
     invalid = screen_feasible_additive_shifts(data, :A; baseline = Symbol[], policy,
-        deltas = report.delta, min_fraction_shifted = 0.0, min_relative_ess = 0.0,
+        deltas = report.delta,
         folds = 2, learners_trt = (:mean,), loss_components = (:magnitude, :dispersion))
+    @test invalid.eligible == [false, false, true]
     @test all(isnan, invalid.selection_loss)
+    @test all(isnan, invalid.loss_magnitude) && all(isnan, invalid.loss_dispersion)
     @test !any(invalid.selected)
     @test metadata(invalid, "loss_weights") == (increase = nothing, decrease = nothing)
 
@@ -232,15 +234,22 @@ end
     grid = [4.0, -4.0, 0.0, 1.0, -1.0, 2.0, -2.0]
     screen_grid(deltas; kwargs...) = screen_feasible_additive_shifts(
         data, :A; baseline = Symbol[], policy, deltas, folds = 2, learners_trt = (:mean,),
-        min_fraction_shifted = 0.0, min_relative_ess = 0.0, kwargs...,
+        kwargs...,
     )
-    components = (:magnitude, :dispersion, :burden)
+    components = (:magnitude, :dispersion, :burden, :coverage)
     original = screen_grid(grid)
+    @test isequal(original, screen_grid(grid; min_fraction_shifted = 0.0, min_relative_ess = 0.0))
     adaptive = screen_grid(grid; loss_components = components)
     @test isequal(adaptive,
         screen_grid(grid; loss_components = components, method = :adaptive_normalisation))
-    @test adaptive[:, Not([:selection_loss, :selected])] == original[:, Not(:selected)]
+    diagnostics = propertynames(original[:, Not(:selected)])
+    @test adaptive[:, diagnostics] == original[:, diagnostics]
     @test metadata(adaptive, "direction_status") == metadata(original, "direction_status")
+    @test metadata(adaptive, "loss_components") == components
+    @test metadata(adaptive, "method") == :adaptive_normalisation
+    @test metadata(adaptive, "sd_scale") == policy.sd_scale
+    @test metadata(adaptive, "constraints") ==
+        (min_fraction_shifted = nothing, min_relative_ess = nothing)
     @test adaptive.eligible[3] && isnan(adaptive.selection_loss[3]) && !adaptive.selected[3]
 
     # Reconstruct the loss independently using the public diagnostics.
@@ -250,33 +259,45 @@ end
         magnitude = -abs.(rows.effective_shift) ./ policy.sd_scale
         dispersion = 1 ./ rows.relative_ess .- 1
         burden = rows.fraction_shifted .* rows.delta .^ 2
-        expected = standardise(magnitude) + standardise(dispersion) + standardise(burden)
+        limited_coverage = (1 .- rows.fraction_shifted) .^ 2
+        @test rows.loss_magnitude ≈ standardise(magnitude)
+        @test rows.loss_dispersion ≈ standardise(dispersion)
+        @test rows.loss_burden ≈ standardise(burden)
+        @test rows.loss_coverage ≈ standardise(limited_coverage)
+        expected = rows.loss_magnitude + rows.loss_dispersion + rows.loss_burden + rows.loss_coverage
         @test rows.selection_loss ≈ expected
         @test only(rows.delta[rows.selected]) == rows.delta[argmin(expected)]
         weights = metadata(adaptive, "loss_weights")[direction]
         @test weights.magnitude ≈ inv(std(magnitude))
         @test weights.dispersion ≈ inv(std(dispersion))
         @test weights.burden ≈ inv(std(burden))
+        @test weights.coverage ≈ inv(std(limited_coverage))
     end
 
-    # Opposite directions, duplicate shifts and excluded rows cannot change scaling.
+    # Duplicates and opposite directions leave the reference grid unchanged.
     subset = screen_grid([2.0, 4.0, 1.0, 2.0, -2.0, 0.0];
         loss_components = components, min_fraction_shifted = 0.75)
-    @test isnan(subset.selection_loss[2])
+    @test !subset.eligible[2] && isfinite(subset.selection_loss[2])
     @test subset.selection_loss[1] == subset.selection_loss[4]
+    @test subset.loss_magnitude[1] == subset.loss_magnitude[4]
     @test subset.selection_loss[5] == 0.0 && subset.selected[5]
     @test all(iszero, metadata(subset, "loss_weights").decrease)
-    positive = screen_grid([2.0, 1.0]; loss_components = components)
-    @test positive.selection_loss ≈ subset.selection_loss[[1, 3]]
+    positive = screen_grid([2.0, 4.0, 1.0]; loss_components = components)
+    @test positive.selection_loss ≈ subset.selection_loss[1:3]
+    @test metadata(positive, "loss_weights").increase == metadata(subset, "loss_weights").increase
     @test metadata(positive, "loss_weights").decrease === nothing
 
     coverage = screen_grid(grid; loss_components = (:coverage,))
+    @test isequal(coverage.loss_coverage, coverage.selection_loss)
     @test coverage.selection_loss[[1, 4, 6]] == [0.25, 0.0, 0.0]
     @test metadata(coverage, "loss_weights").increase == (coverage = 1.0,)
     @test coverage.delta[coverage.selected] == [1.0, -1.0]
     custom = screen_grid(grid;
         loss_components = (cost = r -> abs(r.delta), constant = r -> 1))
     @test custom.delta[custom.selected] == [1.0, -1.0]
+    @test metadata(custom, "loss_components") == (:cost, :constant)
+    @test isequal(custom.loss_cost + custom.loss_constant, custom.selection_loss)
+    @test all(iszero, custom.loss_constant[grid .!= 0])
     @test metadata(custom, "loss_weights").increase.constant == 0.0
     rescaled = screen_grid(grid;
         loss_components = (cost = r -> 1e200 * abs(r.delta), constant = r -> 1))
@@ -290,4 +311,49 @@ end
         @test_throws ArgumentError screen_grid(grid; loss_components = invalid)
     end
     @test_throws ArgumentError screen_grid(grid; loss_components = (bad = r -> NaN,))
+    for invalid in (-0.01, 1.01, NaN, Inf)
+        @test_throws ArgumentError screen_grid(grid; min_fraction_shifted = invalid)
+        @test_throws ArgumentError screen_grid(grid; min_relative_ess = invalid)
+    end
+end
+
+@testset "Hard minima restrict selection without changing adaptive losses" begin
+    data = DataFrame(A = [1.0, 1.5, 2.5, 3.0])
+    policy = feasible_additive_shift_policy(0.0, 4.0; sd_scale = 0.5)
+    deltas = [1.0, 2.0, 3.0, 4.0, -1.0, -2.0, -3.0, -4.0, 0.0, 20.0]
+    screen(; kwargs...) = screen_feasible_additive_shifts(data, :A;
+        baseline = Symbol[], policy, deltas, folds = 2, learners_trt = (:mean,),
+        loss_components = (:magnitude, :coverage), kwargs...)
+
+    soft = screen()
+    @test all(soft.eligible)
+    @test all(isnan, soft.selection_loss[end-1:end])
+    @test soft.delta[soft.selected] == [2.0, -2.0]
+    coverage_only = screen(min_fraction_shifted = 0.75)
+    support_only = screen(min_relative_ess = 0.3)
+    hybrid = screen(min_fraction_shifted = 0.75, min_relative_ess = 0.3)
+    excluded = screen(min_fraction_shifted = 0.75, min_relative_ess = 1.0)
+    @test coverage_only.eligible == (soft.fraction_shifted .>= 0.75)
+    @test support_only.eligible == (soft.relative_ess .>= 0.3)
+    @test hybrid.eligible == (coverage_only.eligible .& support_only.eligible)
+    @test metadata(hybrid, "constraints") == (min_fraction_shifted = 0.75, min_relative_ess = 0.3)
+    @test hybrid.delta[hybrid.selected] == [1.0, -1.0]
+    @test !any(excluded.eligible) && !any(excluded.selected)
+    @test metadata(excluded, "direction_status") ==
+        (increase = :no_eligible_candidate, decrease = :no_eligible_candidate)
+    for report in (coverage_only, support_only, hybrid, excluded)
+        @test metadata(report, "loss_weights") == metadata(soft, "loss_weights")
+        @test isequal(report.selection_loss, soft.selection_loss)
+        @test isequal(report.loss_magnitude, soft.loss_magnitude)
+        @test isequal(report.loss_coverage, soft.loss_coverage)
+    end
+
+    # Custom losses also see the full valid grid, even if a minimum excludes every shift.
+    custom = screen(min_relative_ess = 1.0, loss_components = (
+        magnitude = r -> -abs(r.effective_shift) / policy.sd_scale,
+        limited_coverage = r -> (1 - r.fraction_shifted)^2,
+    ))
+    @test !any(custom.selected)
+    @test isequal(custom.selection_loss, soft.selection_loss)
+    @test isequal(custom.loss_limited_coverage, soft.loss_coverage)
 end
