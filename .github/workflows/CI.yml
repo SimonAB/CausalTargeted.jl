@@ -44,8 +44,7 @@ jobs:
             group: extended
             coverage: true
           - version: '1.13'
-            # Use the Intel runner pool after repeated ARM64 allocation failures.
-            os: macos-26-intel
+            os: macos-latest
             group: all
             coverage: false
     steps:
