@@ -3,9 +3,9 @@ using QuadGK: quadgk
 
 BLAS.set_num_threads(1)
 
-include(joinpath(@__DIR__, "stress", "logistic_psis_reference.jl"))
+include(joinpath(@__DIR__, "logistic_psis_reference.jl"))
 isdefined(@__MODULE__, :PolicyProbabilityReference) ||
-    include(joinpath(@__DIR__, "stress", "policy_probability_reference.jl"))
+    include(joinpath(@__DIR__, "policy_probability_reference.jl"))
 
 const EXPECTED_PSIS_FIELDS = (
     :available, :failure_reason, :khat, :ess, :mcse, :mcse_to_sd,

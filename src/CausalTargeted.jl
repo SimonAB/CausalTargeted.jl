@@ -21,6 +21,7 @@ Cinelli & Hazlett (2020) sensitivity. For mediation, see CausalMediation
 module CausalTargeted
 
 using Base.Threads
+using CategoricalArrays: CategoricalValue, categorical, isordered
 using CausalDynamics
 using DataFrames
 using Dates
@@ -88,6 +89,9 @@ include("learners/bayesian_learner.jl")
 include("bayesian/bayesian_cluster_logistic.jl")
 include("bayesian/bayesian_cluster_count.jl")
 include("bayesian/bayesian_cluster_hurdle.jl")
+include("bayesian/trajectory_rollout_bridge.jl")
+include("bayesian/bayesian_cluster_hazard.jl")
+include("bayesian/bayesian_bivariate_cluster.jl")
 
 # MSM, DiD, spatial confounding & sensitivity analysis
 include("msm/repeated_outcome_msm.jl")
@@ -126,6 +130,7 @@ include("diagnostics/mtp_plotting.jl")
 include("diagnostics/hurdle_ci_tests.jl")
 include("gcomp/mixedmodels.jl")
 include("gcomp/mmrm.jl")
+include("core/joint_uncertainty_bridges.jl")
 
 # ---------------------------------------------------------------------------
 # Centralised public exports (grouped by subsystem)
@@ -152,6 +157,7 @@ export Estimand, ShiftPolicy, InterventionalMean, LongitudinalPolicy
 export shift_policy_from_settings, estimand_engine, estimand_from_pathway_task
 export estimand_from_query, longitudinal_estimand
 export additive_shift_policy, multiplicative_shift_policy, threshold_shift_policy
+export DynamicThresholdPolicy, dynamic_threshold_policy
 export apply_policy_values
 export SmoothBoundedLogitShiftPolicy, smooth_bounded_logit_shift_policy
 export FeasibleAdditiveShiftPolicy, feasible_additive_shift_policy
@@ -205,7 +211,11 @@ export BayesianLogisticFit, fit_bayesian_logistic
 export BayesianClusterLogisticFit, fit_bayesian_cluster_logistic
 export BayesianClusterCountFit, fit_bayesian_cluster_count
 export BayesianClusterHurdleFit, fit_bayesian_cluster_hurdle
-export bayesian_policy_contrast, predictive_missing_outcomes
+export BayesianClusterHazardFit, fit_bayesian_cluster_hazard, bayesian_hazard_survival_contrast
+export BayesianSaturatingReboundFit, fit_bayesian_saturating_rebound, bayesian_rebound_contrasts
+export BayesianBivariateClusterFit, fit_bayesian_bivariate_cluster
+export bayesian_policy_contrast, bayesian_arm_contrasts, predictive_missing_outcomes, posterior_predictive
+export joint_uncertainty_from_hurdle, joint_uncertainty_from_lmtp_contrast, joint_uncertainty_from_partial_interference
 
 # MSM, DiD & spatial confounding
 export RepeatedOutcomeMSM, run_repeated_outcome_msm, msm_contrast, msm_stratum_contrast
@@ -245,7 +255,7 @@ export impute_covariates_mean!, ipcw_weights, handle_missing_data, weighted_infl
 export attach_missingness_metadata!, missingness_metadata, with_missingness
 export MISSINGNESS_META_KEY, mar_set
 export ImputationDraws, impute_posterior, pool_lmtp_grids
-export tipping_point_bias, partial_r2_calibration, sensitivity_report, sensitivity_markdown
+export tipping_point_bias, partial_r2_calibration, sensitivity_report, sensitivity_markdown, bias_to_null
 export marginal_sensitivity_bounds, rosenbaum_gamma_bounds, manski_bounds
 export has_makie, mtp_curve!, plot_mtp_curve
 

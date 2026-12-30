@@ -90,6 +90,7 @@ package docs stay aligned. Prefer DOIs when citing externally.
 - Sant’Anna, P. H. C., & Zhao, J. (2020). Doubly robust difference-in-differences estimators. *Journal of Econometrics*, *219*(1), 101–122. [doi:10.1016/j.jeconom.2020.06.003](https://doi.org/10.1016/j.jeconom.2020.06.003)
 
 - Callaway, B., & Sant’Anna, P. H. C. (2021). Difference-in-differences with multiple time periods. *Journal of Econometrics*, *225*(2), 200–230. [doi:10.1016/j.jeconom.2020.12.001](https://doi.org/10.1016/j.jeconom.2020.12.001)
+- Conley, T. G., & Taber, C. R. (2011). Inference with "difference in differences" with a small number of policy changes. *The Review of Economics and Statistics*, *93*(1), 113–125. [doi:10.1162/REST_a_00049](https://doi.org/10.1162/REST_a_00049)
 
 - Dahabreh, I. J., Robertson, S. E., Steingrimsson, J. A., Stuart, E. A., & Hernán, M. A. (2020). Extending inferences from a randomized trial to a new target population. *Statistics in Medicine*, *39*(14), 1999–2014. [doi:10.1002/sim.8426](https://doi.org/10.1002/sim.8426) — key `dahabreh2019extending`
 
@@ -131,8 +132,8 @@ bundled inside this package.
 - Liu, W., McNeilly, T. N., Mitchell, M., Burgess, S. T. G., Nisbet, A. J., Matthews, J. B., & Babayan, S. A. (2022). Vaccine-induced time- and age-dependent mucosal immunity to gastrointestinal parasite infection. *npj Vaccines*, *7*, 78. [doi:10.1038/s41541-022-00501-0](https://doi.org/10.1038/s41541-022-00501-0) — CircVax sheep phenotype ([SimonAB/Liu2022](https://github.com/SimonAB/Liu2022))
 - Hill, J. L. (2011). Bayesian nonparametric modeling for causal inference. *Journal of Computational and Graphical Statistics*, *20*(1), 217–240 — IHDP NPCI construction; CEVAE mirror [AMLab-Amsterdam/CEVAE](https://github.com/AMLab-Amsterdam/CEVAE)
 - Louizos, C., Shalit, U., Mooij, J., Sontag, D., Zemel, R., & Welling, M. (2017). Causal effect inference with deep latent-variable models. *NeurIPS* — IHDP / Twins mirrors
-- LaLonde, R. J. (1986). Evaluating the econometric evaluations of training programs with experimental data. *American Economic Review*, *76*(4), 604–620 — NSW experiment (`MatchIt::lalonde` via [Rdatasets](https://vincentarelbundock.github.io/Rdatasets/))
-- Dehejia, R. H., & Wahba, S. (1999). Causal effects in nonexperimental studies… *JASA* — CPS observational counterpart (`causaldata::cps_mixtape`)
+- LaLonde, R. J. (1986). Evaluating the econometric evaluations of training programs with experimental data. *American Economic Review*, *76*(4), 604–620 — NSW experiment; `MatchIt::lalonde` (via [Rdatasets](https://vincentarelbundock.github.io/Rdatasets/)) pairs its treated men with survey comparison units
+- Dehejia, R. H., & Wahba, S. (1999). Causal effects in nonexperimental studies… *JASA* — experimental sample with two years of prior earnings (`causaldata::nsw_mixtape`) and CPS observational counterpart (`causaldata::cps_mixtape`)
 - Imai, K., Keele, L., & Tingley, D. (2010). A general approach to causal mediation analysis. *Psychological Methods* — JOBS II (`mediation::jobs`)
 
 ## Spatial tutorial data

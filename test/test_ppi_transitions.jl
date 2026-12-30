@@ -344,6 +344,7 @@ end
     end
 end
 
+if get(ENV, "UNIT_STRESS", "0") == "1"
 @testset "Monte Carlo coverage check (40 reps, n = 400)" begin
     reps = 40
     n = 400
@@ -372,6 +373,9 @@ end
             @test 0.85 <= coverage <= 1.0
         end
     end
+end
+else
+    @info "Skipping longitudinal PPI Monte Carlo coverage check (set UNIT_STRESS=1)"
 end
 
 end

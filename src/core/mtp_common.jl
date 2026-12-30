@@ -186,6 +186,29 @@ function wald_ci(est::Real, se::Real; alpha = 0.05)
     return est - z * se, est + z * se
 end
 
+"""
+    _logit_wald_ci(est, se; alpha=0.05) -> (lwr, upr)
+
+Delta-method Wald confidence interval on the logit scale for bounded
+``[0, 1]`` probability estimands: ``\\operatorname{logit}(p) \\pm
+z_{1-\\alpha/2} \\, \\mathrm{se} / (p(1 - p))``, mapped back via
+`_expit_stable`. Falls back to `wald_ci(est, se; alpha)` clipped to `[0, 1]`
+when `est <= 0`, `est >= 1`, or `se == 0`.
+"""
+function _logit_wald_ci(est::Real, se::Real; alpha = 0.05)
+    p = Float64(est)
+    s = Float64(se)
+    (!isfinite(p) || !isfinite(s) || s < 0.0) && return (NaN, NaN)
+    if p <= 0.0 || p >= 1.0 || s == 0.0
+        lo, hi = wald_ci(p, s; alpha = alpha)
+        return clamp(lo, 0.0, 1.0), clamp(hi, 0.0, 1.0)
+    end
+    z = quantile(Normal(0, 1), 1 - alpha / 2)
+    η = log(p) - log1p(-p)
+    se_η = s / (p * (1.0 - p))
+    return _expit_stable(η - z * se_η), _expit_stable(η + z * se_η)
+end
+
 using Distributions: Normal
 
 """

@@ -10,8 +10,4 @@ function _run_psis(log_ratios::AbstractVector{Float64})
         ess = Float64(res.ess))
 end
 
-function __init__()
-    CausalTargeted._PSIS_SMOOTHER[] = _run_psis
-end
-
 end

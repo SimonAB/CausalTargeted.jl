@@ -51,6 +51,9 @@ Sant'Anna & Zhao (2020, *Journal of Econometrics*, doi:10.1016/j.jeconom.2020.06
 Theorem 1) locally efficient doubly robust ATT estimator for two-period panel data.
 Uses OLS on control outcome changes ``\\Delta Y`` and logistic propensity weights
 ``\\hat{p}(X)`` with Hájek normalisation and full influence-function variance.
+
+With a single treated or a single control unit that arm's variance is not estimable,
+so `se`, `ci_lower`, `ci_upper` and `ic` are `NaN`.
 """
 function _dr_did_panel(
     G::Vector{Float64},
@@ -114,6 +117,10 @@ function _dr_did_panel(
 
     ic = psi_main .+ psi_beta .+ eta_gamma
     ic .-= mean(ic)
+    # A lone unit's residual cancels in its own arm, which would understate the variance.
+    if length(treat_idx) < 2 || length(ctrl_idx) < 2
+        fill!(ic, NaN)
+    end
 
     se = sqrt(sum(abs2, ic) / n^2)
     ci_lower, ci_upper = wald_ci(att, se; alpha = 1.0 - level)
@@ -153,6 +160,10 @@ panel DiD estimator of Sant'Anna & Zhao (2020, *Journal of Econometrics*,
 doi:10.1016/j.jeconom.2020.06.003, Theorem 1) using baseline covariates at the
 pre-treatment period, returning `(att, estimate, se, ci_lower, ci_upper, n_treated,
 n_control, ic, method = :dr_did)`.
+
+With a single treated or a single control unit, both estimators return the point
+estimate with `se`, `ci_lower` and `ci_upper` set to `NaN`: the variation between
+units in that arm cannot be estimated.
 """
 function run_did_2x2(
     df::AbstractDataFrame;
@@ -197,8 +208,8 @@ function run_did_2x2(
             y_post_u = only(post[post[!, unit] .== u, outcome])
             push!(ΔY_c, y_post_u - y_pre_u)
         end
-        var_t = n_t > 1 ? var(ΔY_t) / n_t : 0.0
-        var_c = n_c > 1 ? var(ΔY_c) / n_c : 0.0
+        var_t = n_t > 1 ? var(ΔY_t) / n_t : NaN
+        var_c = n_c > 1 ? var(ΔY_c) / n_c : NaN
         se = sqrt(var_t + var_c)
         z = level == 0.95 ? 1.96 : quantile(Normal(0, 1), 1.0 - (1.0 - level) / 2.0)
         ci_lower = att - z * se
@@ -262,6 +273,7 @@ unconditional 2×2 comparison and returns `cohort`, `time`, `att`, `se`, `n_trea
 each `(g, t)` cell using baseline covariates measured at `g`'s pre-treatment period,
 additionally returning `ci_lower`, `ci_upper`, and `method = :dr_did`. Unit-level
 influence contributions are always attached in metadata for [`aggregate_did`](@ref).
+A cell with a single treated or a single control unit has `NaN` uncertainty.
 """
 function run_did_staggered(
     df::AbstractDataFrame;
@@ -353,13 +365,13 @@ function run_did_staggered(
                 mean_c = mean(ΔY_c)
                 att_gt = mean_g - mean_c
 
-                v_g = n_g > 1 ? var(ΔY_g) / n_g : 0.0
-                v_c = n_c > 1 ? var(ΔY_c) / n_c : 0.0
+                v_g = n_g > 1 ? var(ΔY_g) / n_g : NaN
+                v_c = n_c > 1 ? var(ΔY_c) / n_c : NaN
                 se = sqrt(v_g + v_c)
 
                 ψ = zeros(length(unit_ids))
-                correction_g = n_g > 1 ? sqrt(n_g / (n_g - 1)) : 1.0
-                correction_c = n_c > 1 ? sqrt(n_c / (n_c - 1)) : 1.0
+                correction_g = n_g > 1 ? sqrt(n_g / (n_g - 1)) : NaN
+                correction_c = n_c > 1 ? sqrt(n_c / (n_c - 1)) : NaN
                 for (i, u) in enumerate(g_units)
                     ψ[unit_index[u]] = correction_g * (ΔY_g[i] - mean_g) / n_g
                 end
@@ -428,7 +440,8 @@ Simple equal-weight ATT from staggered DiD results. When produced by
 [`run_did_staggered`](@ref), the standard error uses its full unit-level
 influence covariance, including shared never-treated controls. Cell-only tables
 report unavailable uncertainty. `independence_se` retains the historical
-independence approximation as a diagnostic only.
+independence approximation as a diagnostic only. If any cell has a single treated
+or control unit, `se` is `NaN` and `covariance_status` is `:unavailable`.
 """
 function aggregate_did(res::DataFrame)
     nrow(res) > 0 || throw(ArgumentError("cannot aggregate an empty DiD result"))
@@ -453,6 +466,7 @@ function aggregate_did(res::DataFrame)
     se = sqrt(max(dot(weights, covariance * weights), 0.0))
     return (
         att = att, se = se, n_cells = nrow(res),
-        covariance = covariance, covariance_status = :available,
+        covariance = covariance,
+        covariance_status = isfinite(se) ? :available : :unavailable,
     )
 end

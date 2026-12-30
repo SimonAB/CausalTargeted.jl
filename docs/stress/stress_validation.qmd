@@ -1595,7 +1595,10 @@ errorbars!(ax, [2], [Float64(ihdp_ate.estimate)], [Float64(ihdp_ate.se)];
 fig
 ```
 
-#### LaLonde NSW
+#### LaLonde NSW (observational comparison)
+
+The fixture pairs the NSW treated men with survey comparison units, so the
+estimate relies on covariate adjustment rather than randomisation.
 
 Binary training treatment, earnings outcome.
 
@@ -1631,7 +1634,7 @@ println("LaLonde ATE≈", round(Float64(lal_ate.estimate); digits = 1))
 fig = Figure(size = (420, 280))
 ax = Axis(fig[1, 1];
     xticks = ([1], ["ATE(re78)"]),
-    ylabel = "\$", title = "LaLonde NSW")
+    ylabel = "\$", title = "LaLonde NSW (observational)")
 barplot!(ax, [1], [Float64(lal_ate.estimate)]; color = (:steelblue, 0.85))
 errorbars!(ax, [1], [Float64(lal_ate.estimate)], [Float64(lal_ate.se)];
     whiskerwidth = 12, color = :black)

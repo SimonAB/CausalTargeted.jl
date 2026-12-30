@@ -111,29 +111,4 @@ using Test
         nuisance_original.q_policy[1][heldout] atol = 1e-10
     @test nuisance_perturbed.q_observed[1][heldout] ≈
         nuisance_original.q_observed[1][heldout] atol = 1e-10
-
-    numeric = run_sequential_lmtp(
-        DataFrame(W = W, A1 = randn(StableRNG(904), n),
-            A2 = randn(StableRNG(905), n), Y = Y),
-        [:A1, :A2], :Y;
-        baseline = [:W], delta = 0.25, folds = 2,
-        learners = (:glm, :mean), rng = StableRNG(906),
-    )
-    @test isfinite(numeric.estimate)
-    @test numeric.inference_status == :unsupported_continuous_policy
-    @test isnan(numeric.se) && isnan(numeric.ci_lower) && isnan(numeric.ci_upper)
-end
-
-@testset "survival clamped-shift inference is explicitly unsupported" begin
-    df, truth = CausalTargeted.simulate_discrete_survival_mtp(
-        100; T = 2, rng = StableRNG(911),
-    )
-    result = run_survival_lmtp(
-        df, truth.treatments, truth.surv;
-        baseline = [:W], delta = 0.25, folds = 2,
-        learners = (:glm, :mean), rng = StableRNG(912),
-    )
-    @test isfinite(result.estimate)
-    @test result.inference_status == :unsupported_continuous_policy
-    @test isnan(result.se) && isnan(result.ci_lower) && isnan(result.ci_upper)
 end

@@ -14,6 +14,75 @@ function _ppi_columns(df, names; intercept = false)
     return x
 end
 
+function _ppi_is_independent(basis::Vector{Vector{Float64}}, v::Vector{Float64})::Bool
+    r = copy(v)
+    for _ in 1:2
+        for q in basis
+            r .-= dot(q, r) .* q
+        end
+    end
+    nr = norm(r)
+    if nr > 1e-10 * max(1.0, norm(v))
+        push!(basis, r ./ nr)
+        return true
+    end
+    return false
+end
+
+function _ppi_observation_design(df, names)
+    n = nrow(df)
+    cols = Vector{Float64}[ones(n)]
+    basis = Vector{Float64}[ones(n) ./ sqrt(n)]
+    for name in names
+        raw = df[!, name]
+        has_miss = false
+        for v in raw
+            if ismissing(v)
+                has_miss = true
+            elseif !(v isa Real && isfinite(v))
+                throw(ArgumentError("expected a finite numeric (or missing) history column $name"))
+            end
+        end
+        if !has_miss
+            vec = Float64[Float64(v) for v in raw]
+            push!(cols, vec)
+            _ppi_is_independent(basis, vec)
+        else
+            obs_sum = 0.0
+            obs_count = 0
+            @inbounds for v in raw
+                if !ismissing(v)
+                    obs_sum += Float64(v)
+                    obs_count += 1
+                end
+            end
+            obs_count > 0 || throw(ArgumentError(
+                "cannot impute history covariate :$name because it has no observed values",
+            ))
+            fill_val = obs_sum / obs_count
+            filled = Vector{Float64}(undef, n)
+            miss_ind = Vector{Float64}(undef, n)
+            @inbounds for i in 1:n
+                v = raw[i]
+                if ismissing(v)
+                    filled[i] = fill_val
+                    miss_ind[i] = 1.0
+                else
+                    filled[i] = Float64(v)
+                    miss_ind[i] = 0.0
+                end
+            end
+            if _ppi_is_independent(basis, filled)
+                push!(cols, filled)
+            end
+            if _ppi_is_independent(basis, miss_ind)
+                push!(cols, miss_ind)
+            end
+        end
+    end
+    return reduce(hcat, cols)
+end
+
 function _ppi_factor(A, label)
     all(isfinite, A) && isposdef(Symmetric(A)) && cond(A) < inv(eps(Float64)) ||
         throw(ArgumentError("$label is unidentified or numerically singular"))
@@ -60,7 +129,7 @@ function _ppi_observation(df, spec, R, case_weights)
             cols = obs.histories[t]
             isdisjoint(cols, spec.outcomes[t:end]) ||
                 throw(ArgumentError("history contains current or future outcome at visit $t"))
-            X = _ppi_columns(df, cols; intercept = true)
+            X = _ppi_observation_design(df, cols)
             P[:, t], nuisance[t] = _ppi_logistic(X, view(R, :, t), case_weights, t)
         end
     end

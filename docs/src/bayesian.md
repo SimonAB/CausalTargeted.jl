@@ -81,5 +81,71 @@ VI with `correction = :psis` closely tracks exact MCMC for clustered Gaussian
 (``K = 30``, SD relative error `3.1%`, ``\hat{k} = 0.47``, scaling to
 ``K = 300`` in `< 1 s`) and clustered count models (Poisson ``K = 35``, SD
 relative error `0.68%`, ``\hat{k} = 0.31``; Hurdle-NB2 warms in `~20 s` at
-``K = 300, N = 4,527``). See [Bayesian logistic estimation](bayesian_logistic.md)
-for clustered logistic PSIS scaling limits at large ``K``.
+``K = 300, N = 4,527``). `correction = :psis` uses a built-in pure-Julia
+Zhang–Stephens / [Vehtari et al. (2024)](https://jmlr.org/papers/v25/19-556.html)
+smoother by default (`psis_backend = :builtin`). For the optional implementation
+load `PSIS` and specify `psis_backend = :psisjl`. A different fitted tail can
+move the same sample across the Pareto shape or effective sample size threshold.
+Record `metadata.psis_diagnostics` with the analysis. This includes the backend,
+version, tail rule, thresholds and reasons for withholding intervals. Hierarchical cluster models automatically encode categorical predictors
+(`String`, `Symbol`, and `CategoricalValue`), `bayesian_policy_contrast` supports
+`offset = :empirical` for target cohorts, and [`posterior_predictive`](@ref)
+draws posterior-predictive replicates with observed-vs-predicted summaries for
+`BayesianClusterHurdleFit` and `BayesianClusterGCompFit`. For a known site the intercept
+is sampled conditional on the coefficient draw, preserving the fitted joint
+covariance. A previously unseen site receives a fresh intercept shared by all
+its observations in that draw. See
+[Bayesian logistic estimation](bayesian_logistic.md) for clustered logistic PSIS
+scaling limits at large ``K``.
+
+### Pairwise arm contrasts, targeted policies, and trajectory rollouts
+
+`bayesian_arm_contrasts` supports `pairwise = true` or explicit
+`contrasts = [(a, b), ...]` alongside `reference`, returning joint posterior
+covariance and directional probabilities (`prob_lt`, `prob_gt`). For in-silico
+counterfactual rules, `bayesian_policy_contrast` also accepts
+`multiplicative_shift_policy` and `dynamic_threshold_policy` (ranking or
+thresholding units by a baseline score column). To roll fitted
+`BayesianClusterGCompFit` or `BayesianClusterHurdleFit` transition models
+forward across discrete post-intervention steps ``k = 0, \dots, T`` under
+shared parameter and exogenous draws, call
+`CausalDynamics.simulate_counterfactual_trajectories(fit, baseline_df, interventions; horizon, state_col, lag_col)`.
+
+For these population simulations each site receives one new intercept per
+component and draw, shared across visits and arms. Setting
+`marginalize_random_effects=false` sets these intercepts to zero. Positive
+Poisson and NB2 outcomes are sampled from their zero-truncated laws. Built-in
+steps align innovations by visit, individual and mechanism. A custom callback
+receives the same seed in each arm at each visit and controls alignment within
+that visit. Compare arms from a single call using their shared
+`context.draw_batch`. A repeated seed does not establish pairing between calls.
+Prediction, arm contrasts and rollouts require converged fits.
+
+### Irregular-panel cluster hazard, rebound, and bivariate heterogeneity
+
+For sparse irregular-capture panels where fixed-session nonparametric survival
+LMTP gates small follow-up cells, `fit_bayesian_cluster_hazard` fits a
+`(1 | cluster)` complementary log-log (with ``\log(\Delta t_i)`` exposure
+offset) or logistic discrete-time hazard. The logistic model requires
+equal intervals and rejects an elapsed-time offset. Given a constant conditional
+event probability ``p``, survival over ``t`` whole intervals is ``(1-p)^t``.
+`bayesian_hazard_survival_contrast` averages that survival over site effects
+after accumulating risk across visits. For complementary log-log fits the
+horizon uses the time unit of the offset. `fit_bayesian_saturating_rebound` and
+`bayesian_rebound_contrasts` model nonlinear saturating rebound kinetics
+``\mu_a(t) = K_a (1 - e^{-k_a t})`` with analytical Woodbury cluster
+marginalisation. For multi-trait studies testing coupled cluster heterogeneity
+between two outcomes, `fit_bayesian_bivariate_cluster` fits joint
+Gaussian+Gaussian (exact 2×2 Woodbury) or Gaussian+Poisson (exact closed-form
+conditional Gaussian + Gauss–Hermite quadrature) hierarchical models and reports
+posterior intervals and directional probabilities for ``\rho_{\text{cluster}}``
+(and ``\rho_{\text{resid}}``).
+
+
+Hazard and Gaussian–Poisson fits use approximate Gauss–Hermite integration.
+Check sensitivity to `quadrature_order` (default 15), for instance by repeating
+the fit at order 31. Inspect `metadata.grad_norm`, `metadata.hessian_min` and
+`metadata.hessian_condition` before interpreting Laplace intervals.
+Non-convergence or inadequate curvature prevents hazard and rebound summaries.
+The bivariate fit then returns NaN summaries with
+`metadata.intervals_available=false`.

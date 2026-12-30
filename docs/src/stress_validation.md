@@ -150,7 +150,7 @@ in the book repository. Fixtures under `data/fixtures/`; processed tables under
 |------------|--------|-------------|
 | `ihdp_npci_1` | Hill (2011) IHDP NPCI; CEVAE mirror | [ihdp_npci_1.csv](https://raw.githubusercontent.com/AMLab-Amsterdam/CEVAE/master/datasets/IHDP/csv/ihdp_npci_1.csv) — Louizos et al. (2017) CEVAE |
 | `twins_mortality_sample` | US twins / Almond; CEVAE mirror (nightly) | [TWINS](https://github.com/AMLab-Amsterdam/CEVAE/tree/master/datasets/TWINS) |
-| `lalonde_nsw` | LaLonde NSW (`MatchIt::lalonde`) | [CSV](https://vincentarelbundock.github.io/Rdatasets/csv/MatchIt/lalonde.csv) |
+| `lalonde_nsw` | NSW treated with survey comparison units, observational (`MatchIt::lalonde`) | [CSV](https://vincentarelbundock.github.io/Rdatasets/csv/MatchIt/lalonde.csv) |
 | `cps_mixtape_sample` | Dehejia–Wahba / CPS mixtape lineage (nightly) | [CSV](https://vincentarelbundock.github.io/Rdatasets/csv/causaldata/cps_mixtape.csv) |
 | `mediation_jobs` | Imai et al. JOBS II (`mediation::jobs`) | [CSV](https://vincentarelbundock.github.io/Rdatasets/csv/mediation/jobs.csv) |
 

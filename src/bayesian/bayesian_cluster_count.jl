@@ -512,7 +512,7 @@ end
     bayesian_policy_contrast(fit::BayesianClusterCountFit, target, policy;
         deltas, n_draws=2000, rng=Random.default_rng(), level=0.95,
         mc_level=0.95, weighting=:individual, cluster=fit.cluster,
-        correction=:none, marginalize_random_effects=true, offset=nothing)
+        correction=:none, psis_backend=:builtin, marginalize_random_effects=true, offset=nothing)
 
 Marginal `:policy_vs_observed` expected-count contrasts from a fitted
 hierarchical Bayesian count model (`:poisson` or `:nb2`, standard or
@@ -527,7 +527,7 @@ unit-effort rate contrasts), a column `Symbol`, or a row-aligned numeric vector.
 function bayesian_policy_contrast(fit::BayesianClusterCountFit, target::AbstractDataFrame, policy;
         deltas, n_draws::Integer = 2000, rng::AbstractRNG = Random.default_rng(),
         level::Real = 0.95, mc_level::Real = 0.95, weighting::Symbol = :individual,
-        cluster::Union{Nothing, Symbol} = fit.cluster, correction::Symbol = :none,
+        cluster::Union{Nothing, Symbol} = fit.cluster, correction::Symbol = :none, psis_backend::Symbol = :builtin,
         marginalize_random_effects::Bool = true,
         offset::Union{Nothing, Real, Symbol, AbstractVector{<:Real}} = nothing)
     inp = _prepare_bayesian_contrast_inputs(fit, target, policy;
@@ -598,7 +598,7 @@ function bayesian_policy_contrast(fit::BayesianClusterCountFit, target::Abstract
 
     return _summarise_bayesian_contrast_draws(contrast_draws;
         deltas = inp.deltas, level = Float64(level), mc_level = Float64(mc_level),
-        S, correction, log_ratios, fit_metadata = fit_meta,
+        S, correction, psis_backend, log_ratios, fit_metadata = fit_meta,
         design_metadata = fit.design_metadata, target_kind,
         weighting, n_target, policy_constants = inp.policy_constants,
         vi_uncertainty = :structured_laplace_vi)

@@ -394,3 +394,112 @@ function _policy_validate_grid_options(
     foreach(_validate_headroom_delta, deltas)
     return nothing
 end
+
+"""
+    DynamicThresholdPolicy
+
+In-silico dynamic trait-threshold targeting policy for counterfactual policy
+evaluation (e.g., in [`bayesian_policy_contrast`](@ref)). Units are ranked or
+thresholded by `score_col` in `target`:
+
+- When `threshold !== nothing`, units with `score >= threshold` (or `<=` when
+  `higher_is_targeted == false`) receive `treated_value` and others receive
+  `control_value` (or keep their observed treatment when `control_value === nothing`).
+- Otherwise, `top_fraction` (or the swept grid value `δ ∈ [0, 1]` when
+  `top_fraction === nothing`) targets the top `q` fraction of units ranked by
+  `score_col`.
+"""
+struct DynamicThresholdPolicy
+    score_col::Symbol
+    treated_value::Any
+    control_value::Any
+    top_fraction::Union{Nothing, Float64}
+    threshold::Union{Nothing, Float64}
+    higher_is_targeted::Bool
+end
+
+"""
+    dynamic_threshold_policy(score_col::Symbol;
+        treated_value, control_value = nothing,
+        top_fraction = nothing, threshold = nothing,
+        higher_is_targeted::Bool = true) -> DynamicThresholdPolicy
+
+Construct a dynamic trait-threshold targeting policy on column `score_col`.
+"""
+function dynamic_threshold_policy(
+    score_col::Symbol;
+    treated_value,
+    control_value = nothing,
+    top_fraction::Union{Nothing, Real} = nothing,
+    threshold::Union{Nothing, Real} = nothing,
+    higher_is_targeted::Bool = true,
+)
+    if top_fraction !== nothing && threshold !== nothing
+        throw(ArgumentError("specify at most one of top_fraction or threshold"))
+    end
+    tf = if top_fraction === nothing
+        nothing
+    else
+        v = Float64(top_fraction)
+        (isfinite(v) && 0.0 <= v <= 1.0) ||
+            throw(ArgumentError("top_fraction must lie in [0, 1]; got $top_fraction"))
+        v
+    end
+    th = if threshold === nothing
+        nothing
+    else
+        v = Float64(threshold)
+        isfinite(v) || throw(ArgumentError("threshold must be finite; got $threshold"))
+        v
+    end
+    return DynamicThresholdPolicy(score_col, treated_value, control_value, tf, th, higher_is_targeted)
+end
+
+function apply_dynamic_threshold_policy(
+    target::AbstractDataFrame,
+    observed_a::AbstractVector,
+    delta::Real,
+    policy::DynamicThresholdPolicy,
+)
+    hasproperty(target, policy.score_col) ||
+        throw(ArgumentError("target missing score column :$(policy.score_col) for DynamicThresholdPolicy"))
+    scores_raw = target[!, policy.score_col]
+    any(ismissing, scores_raw) &&
+        throw(ArgumentError("DynamicThresholdPolicy score column :$(policy.score_col) contains missing values"))
+    scores = Float64.(scores_raw)
+    n = length(scores)
+    mask = falses(n)
+    if policy.threshold !== nothing
+        for i in 1:n
+            mask[i] = policy.higher_is_targeted ?
+                (scores[i] >= policy.threshold) : (scores[i] <= policy.threshold)
+        end
+    else
+        q = policy.top_fraction === nothing ? Float64(delta) : policy.top_fraction
+        (isfinite(q) && 0.0 <= q <= 1.0) ||
+            throw(ArgumentError("DynamicThresholdPolicy target fraction must lie in [0, 1]; got $q"))
+        k = round(Int, q * n)
+        if k > 0
+            ord = sortperm(scores; rev = policy.higher_is_targeted)
+            @inbounds for j in 1:min(k, n)
+                mask[ord[j]] = true
+            end
+        end
+    end
+    out = if policy.control_value === nothing
+        collect(Any, observed_a)
+    else
+        fill(policy.control_value, n)
+    end
+    @inbounds for i in 1:n
+        if mask[i]
+            out[i] = policy.treated_value
+        end
+    end
+    if observed_a isa AbstractVector{<:Real} &&
+            policy.treated_value isa Real &&
+            (policy.control_value === nothing || policy.control_value isa Real)
+        return Float64.(out)
+    end
+    return identity.(out)
+end

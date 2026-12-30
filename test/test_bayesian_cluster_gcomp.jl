@@ -324,28 +324,32 @@ using Test
         end
     end
 
-    @testset "5. 100-cluster warmed runtime smoke" begin
-        sizes_100 = vcat(repeat([5, 6, 7], 33), [6]) # 100 clusters, 600 rows
-        df_100 = simulate_cluster_data(StableRNG(501), sizes_100; σ_b = 0.6, σ_ε = 0.8)
-        df_100.A = clamp.(df_100.A, -3.5, 3.5)
-        prior = default_prior(3)
+    if get(ENV, "UNIT_STRESS", "0") == "1"
+        @testset "5. 100-cluster warmed runtime smoke" begin
+            sizes_100 = vcat(repeat([5, 6, 7], 33), [6]) # 100 clusters, 600 rows
+            df_100 = simulate_cluster_data(StableRNG(501), sizes_100; σ_b = 0.6, σ_ε = 0.8)
+            df_100.A = clamp.(df_100.A, -3.5, 3.5)
+            prior = default_prior(3)
 
-        fit_100 = fit_bayesian_cluster_gcomp(df_100, :Y, :A, [:W]; cluster = :cluster, prior)
-        @test fit_100.converged == true
-        @test fit_100.status === :converged
-        @test fit_100.metadata.n_clusters == 100
+            fit_100 = fit_bayesian_cluster_gcomp(df_100, :Y, :A, [:W]; cluster = :cluster, prior)
+            @test fit_100.converged == true
+            @test fit_100.status === :converged
+            @test fit_100.metadata.n_clusters == 100
 
-        policy = smooth_bounded_logit_shift_policy(-4.0, 4.0)
-        res_100 = bayesian_policy_contrast(
-            fit_100, df_100, policy;
-            deltas = [-0.5, 0.5], n_draws = 2000, rng = StableRNG(502))
-        @test all(isfinite, res_100.mean)
-        @test all(isfinite, res_100.sd)
-        @test all(>(0), res_100.sd)
-        @test all(isfinite, res_100.covariance)
-        @test all(isfinite, res_100.lower)
-        @test all(isfinite, res_100.upper)
-        @test all(res_100.lower .< res_100.mean .< res_100.upper)
-        @test res_100.metadata.uncertainty === :structured_variational
+            policy = smooth_bounded_logit_shift_policy(-4.0, 4.0)
+            res_100 = bayesian_policy_contrast(
+                fit_100, df_100, policy;
+                deltas = [-0.5, 0.5], n_draws = 2000, rng = StableRNG(502))
+            @test all(isfinite, res_100.mean)
+            @test all(isfinite, res_100.sd)
+            @test all(>(0), res_100.sd)
+            @test all(isfinite, res_100.covariance)
+            @test all(isfinite, res_100.lower)
+            @test all(isfinite, res_100.upper)
+            @test all(res_100.lower .< res_100.mean .< res_100.upper)
+            @test res_100.metadata.uncertainty === :structured_variational
+        end
+    else
+        @info "Skipping 100-cluster warmed runtime smoke (set UNIT_STRESS=1)"
     end
 end

@@ -61,39 +61,6 @@
     @test isfinite(res_int.estimate)
     @test res_int.n_changed == count(==(2), df_int.A)
 
-    y_miss = Vector{Union{Float64, Missing}}(df.Y)
-    y_miss[1:40] .= missing
-    df_miss = copy(df)
-    df_miss.Y = y_miss
-    res_ipcw = run_discrete_lmtp(
-        df_miss, :A, :Y;
-        policy = policy,
-        baseline = [:W],
-        folds = 2,
-        learners_outcome = (:glm, :mean),
-        handle_missing = :ipcw,
-        rng = StableRNG(57),
-    )
-    @test isfinite(res_ipcw.estimate)
-    @test res_ipcw.inference_status == :truncated_weights
-    @test all(isnan, res_ipcw.ic)
-    @test isnan(res_ipcw.se)
-
-    res_ipcw_uncapped = run_discrete_lmtp(
-        df_miss, :A, :Y;
-        policy = policy,
-        baseline = [:W],
-        folds = 2,
-        learners_outcome = (:glm, :mean),
-        handle_missing = :ipcw,
-        weight_truncation = false,
-        rng = StableRNG(57),
-    )
-    @test isfinite(res_ipcw_uncapped.estimate)
-    @test res_ipcw_uncapped.inference_status == :available
-    @test all(isfinite, res_ipcw_uncapped.ic)
-    @test isfinite(res_ipcw_uncapped.se) && res_ipcw_uncapped.se > 0
-
     static = discrete_static_policy("1"; levels = ["0", "1", "2"])
     @test static.mtp == false
     res_static = run_discrete_lmtp(

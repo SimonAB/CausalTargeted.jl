@@ -1,7 +1,8 @@
 using Test, LinearAlgebra, Distributions
 BLAS.set_num_threads(1)
-include("stress/policy_probability_reference.jl")
-isdefined(@__MODULE__, :LogisticTailReference) || include("logistic_tail_reference.jl")
+include(joinpath(@__DIR__, "policy_probability_reference.jl"))
+isdefined(@__MODULE__, :LogisticTailReference) ||
+    include(joinpath(@__DIR__, "..", "logistic_tail_reference.jl"))
 
 @testset "Independent probability-space policy reference" begin
     P = PolicyProbabilityReference

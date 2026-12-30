@@ -1,5 +1,5 @@
 using Test, LinearAlgebra, Statistics
-include(joinpath(@__DIR__, "stress", "policy_public_api_validation.jl"))
+include(joinpath(@__DIR__, "policy_public_api_validation.jl"))
 using .PolicyPublicAPIValidation
 
 @testset "Public validation options and endpoint-reference gates" begin

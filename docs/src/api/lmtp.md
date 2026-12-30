@@ -40,6 +40,17 @@ reports both the outcome contrast ``\tau(\delta)`` and the realised exposure
 shift ``\Delta(\delta)`` with Wald and studentised multiplier bootstrap
 intervals (`studentised_multiplier_ci`).
 
+## Joint discrete policy contrasts
+
+Pass a vector of fitted contrasts to `joint_uncertainty_from_lmtp_contrast`.
+Clustered fits carry their cluster identifiers through the missing-data
+rule. The bridge sums each contrast’s influence values within sites and
+aligns sites by identifier. Independent observations require a unique
+`unit_id` supplied to each `run_discrete_lmtp_contrast` fit. Use the same
+identifier scheme for all fits. If the sets of independent units differ,
+the bridge withholds joint inference. With `retain = :influence`, each
+row represents one independent unit.
+
 ## Continuous LMTP grids, contrasts & core TMLE
 
 For a worked example of the direct contrast interface, see
@@ -54,6 +65,48 @@ lmtp_tmle_policy_mean
 estimate_exponential_tilt
 apply_shift_policy
 ```
+
+### Retaining a joint LMTP influence matrix
+
+For an available continuous LMTP grid, `run_lmtp_grid(...; retain_influence=true)`
+stores the row-aligned, centred unit influence contributions in DataFrame metadata:
+
+```julia
+policy = smooth_bounded_logit_shift_policy(0.0, 1.0)
+grid = run_lmtp_grid(data, :A, :Y; baseline=[:W], deltas=[0.0, 0.2, 0.5],
+                     policy, weight_truncation=false, retain_influence=true)
+joint = metadata(grid, "causal_targeted_lmtp_joint_influence")
+joint.labels       # (stratum, delta) for each matrix column
+joint.values       # rows are subjects, columns are policy influence contributions
+joint.estimate     # point estimates aligned with the matrix columns
+joint.ids          # analysis-row IDs, after the requested missing-data handling
+```
+
+The matrix columns are unscaled unit influence contributions ``D_i``; their
+sample covariance divided by ``n`` reproduces the corresponding sampling
+covariance. Thus a paired policy contrast uses the column difference, or the
+equivalent quadratic form from the joint covariance. This opt-in retains the
+same columns already used for simultaneous multiplier bands; it does not refit
+the nuisance models. Non-available policies are listed in `joint.unavailable` and have no
+column. Supply distinct shifts. With a version of CausalDynamics exposing
+`joint_uncertainty`, check the coordinate order before constructing a contrast.
+
+```julia
+@assert getproperty.(joint.labels, :delta) == [0.2, 0.5]
+u = CausalDynamics.joint_uncertainty([:small, :large], joint.estimate;
+    kind=:sampling, context=(population=:study, unit=:subject, conditioning=:design),
+    rows=joint.values, ids=joint.ids, source=:influence)
+difference = CausalDynamics.contrast_uncertainty(u, (small=-1, large=1))
+```
+
+This interface currently covers unstratified, non-imputed continuous LMTP grids.
+Stratified retention is refused so columns from distinct populations cannot be
+mistakenly paired. Pooled imputation is refused because draw pooling and
+between-imputation uncertainty require a distinct joint representation. Trivial
+policies are omitted; refused/failed policies appear in `joint.unavailable` and do not receive columns. IDs
+are positions in the analysed rows after missing-data handling, not original
+external record keys. DataFrame metadata uses `style=:default`; derived tables
+should be checked before using copied joint metadata.
 
 ## Shift policies, bounds & clamping diagnostics
 
@@ -108,6 +161,12 @@ resolve_cluster_ids
 ```
 
 ## Sequential & survival LMTP
+
+Both `run_sequential_lmtp` and `run_survival_lmtp` accept `cluster` (cluster-robust
+EIF standard errors) and `fold_groups` (grouped cross-fitting), and report
+`inference_status = :insufficient_sample` when sample, cluster, or fold-group counts
+are too small; `run_sequential_lmtp` also reports `:concentrated_weights` when
+cumulative weights exhibit severe concentration.
 
 ```@docs
 SequentialPolicy

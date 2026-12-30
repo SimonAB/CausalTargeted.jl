@@ -64,6 +64,13 @@ with an OLS control-change model, clipped logistic propensities and a
 parametric sandwich. The default unconditional fit relies on parallel
 untreated trends without covariate adjustment.
 
+With one treated unit (a single state adopting a policy, say) the estimators
+return the contrast but report `NaN` for the standard error and interval,
+since the data hold no information on variation between treated units. Methods
+for few treated units rest on additional assumptions, for example
+[Conley & Taber (2011)](https://doi.org/10.1162/REST_a_00049), and are not
+implemented here.
+
 [`run_did_staggered`](@ref) applies these comparisons to cohort–time cells.
 `:not_yet_treated` selects units that remain untreated through the comparison
 visit, including the never-treated. Identification requires an appropriate
@@ -87,6 +94,24 @@ treatment at control. The overall effect changes the allocation probability
 for everyone. [Hudgens & Halloran (2008)](https://doi.org/10.1198/016214508000000292)
 define the contrasts, and [Liu, Hudgens & Becker-Dreps (2016)](https://doi.org/10.1093/biomet/asw047)
 develop stabilised weighting and variance estimation.
+
+With `allocation = :targeted`, members can have different treatment
+probabilities even when the cluster mean is constant. For example, with
+two distinct scores, `target_strength = 100`, a policy mean of 0.01 and
+`clip = 0.001`, the probabilities are 0.001 and 0.019. The calculation
+solves for the mean after clipping. For a requested mean below twice
+`clip`, the lower bound falls to half that mean. The complementary rule
+applies near one. Constant scores and zero strength both recover a uniform
+policy.
+
+To estimate a direct
+effect, set each member’s treatment in turn and average over their peers’
+assignments. The numerator of the weight then contains only the peers’
+policy probabilities. The denominator still includes the probability of
+the observed assignment to the whole cluster. The overall effect uses
+everyone’s policy probabilities. Under blocking, joint inference centres
+all effect scores within the same blocks and uses each block’s sample
+covariance weighted by its squared share of clusters.
 
 The implementation uses equal-weight clusters, a pooled logistic product
 model for the observed joint assignments, and a cluster-level sandwich
@@ -114,7 +139,7 @@ true coefficient. Weak first-stage relevance does not change that test's
 reference distribution asymptotically. [Anderson & Rubin (1949)](https://doi.org/10.1214/aoms/1177730090),
 [Andrews, Cheng & Guggenberger (2020), §3](https://doi.org/10.1016/j.jeconom.2020.04.027)
 
-```@example
+```@example iv-membership
 using CausalTargeted, DataFrames, Random
 
 rng = Xoshiro(13)
@@ -141,6 +166,27 @@ robust first-stage F statistic is below 10. This threshold is a heuristic, and
 the Anderson–Rubin set is computed regardless of F. If the sample first-stage
 coefficient is numerically zero, the set is still computed and the 2SLS output
 is marked `:unavailable`. [Andrews, Stock & Sun (2019), §§4–5](https://doi.org/10.1146/annurev-economics-080218-025643)
+
+Check membership in the union of intervals. For example, to determine whether
+zero belongs to the confidence set in the preceding example, use
+
+```@example iv-membership
+any(lo <= 0 <= hi for (lo, hi) in fit.confidence_set)
+```
+
+For two disjoint tails, a value in the gap was rejected. Reporting only the
+outer endpoints would fill that gap. An all-real set excludes no candidate,
+so even a procedure with good repeated-sampling coverage can give little
+information about the effect. An empty set records a completed test that
+rejected every candidate. Keep it distinct from a failed fit or a missing
+confidence set. A singular instrument design raises an error before inversion.
+
+When assessing a study design by simulation, report how often each shape
+occurs alongside coverage. Label summaries of finite widths with the number
+of bounded sets contributing to them. Under pronounced heteroskedasticity,
+check the finite-sample behaviour of the HC1 test at the intended sample
+size. Its asymptotic reference alone cannot establish that the nominal
+coverage holds in a small sample.
 
 [`run_frontdoor_estimator`](@ref) uses a single mediator satisfying Pearl’s
 front-door criterion given the specified covariates. It uses parametric
@@ -206,6 +252,36 @@ The structural slope is 3. The linear estimate assumes the two linear
 mechanisms and independent observations. First-order inference can fail
 when both slopes are close to zero. The Workbench never switches methods
 automatically.
+
+#### Supported uses and failure modes
+
+- **One-step (`estimator = :onestep`).** Requires Pearl's front-door exclusion
+  (no unblocked direct ``A \to Y`` path or direct ``A \times M`` interaction),
+  correctly specified additive Gaussian or logistic nuisance models, and
+  strong overlap: ``\mathrm{gaussian\_ratio\_index} < 0.75`` (well below 1)
+  for continuous ``A``, and moderate propensity and mediator separation without
+  probability or ratio clipping for binary ``A``. When ``W \times M`` or
+  ``M^2`` outcome nonlinearities are absent or captured, `:onestep` remains
+  calibrated under additive Gaussian errors.
+- **Linear product (`estimator = :linear_product`).** Preferred for a
+  continuous mediator and outcome when the two conditional means are additive
+  linear and overlap is weak (for example, ``\mathrm{gaussian\_ratio\_index} \ge 1``
+  or steep propensity/mediator separation) or when mediator errors are skewed
+  (where `:onestep` Gaussian density-ratio weights frequently clip or lose
+  second-moment integrability).
+- **Failure under heterogeneity and exclusion violations.** Interaction
+  heterogeneity of the form ``W \times A + W \times M`` breaks both
+  estimators because the additive working models misspecify conditional
+  expectations and derivatives. A direct ``A \times M`` exclusion violation
+  means both estimators target Pearl's front-door functional rather than the
+  causal ATE or average causal derivative.
+- **Degenerate scores (`:degenerate_score`).** When the centred influence
+  curve is constant or numerically indistinguishable from zero relative to the
+  outcome scale (such as a constant outcome or collinear fits), both
+  `:onestep` and `:linear_product` report `inference_status = :degenerate_score`
+  and withhold ordinary standard errors and intervals (`NaN`). The guard is
+  scale-relative so rescaling outcome units preserves ordinary inference for
+  genuinely non-degenerate effects.
 
 [`run_proximal_gformula`](@ref) fits a linear outcome bridge using treatment
 and outcome proxies. The proxies need the required exclusion relationships,

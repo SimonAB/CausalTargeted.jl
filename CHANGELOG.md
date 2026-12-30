@@ -5,7 +5,131 @@ All notable changes to CausalTargeted.jl will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [Unreleased] — 0.9.12
+
+- Standardise direct and spillover effects over peers under targeted allocation. Preserve withheld inference, block centring, sampling units and identifier alignment in joint uncertainty.
+- Simulate persistent site intercepts and zero-truncated counts. Correct known-site predictive covariance and logistic interval survival. Reject unknown treatment levels and withhold inference after failed fits.
+- Make PSIS backend choice explicit and record its diagnostics. Reuse cluster indices, quadrature and predictor workspaces. Report Laplace curvature diagnostics.
+
+## [0.9.11] - 2026-12-26
+
+### Added
+
+- **Pairwise multi-arm & targeted Bayesian contrasts** (#56):
+  - `bayesian_arm_contrasts` accepts `pairwise = true` and custom `contrasts = [(a, b), ...]`, returning `contrast_pairs`, full joint covariance, and directional posterior probabilities `prob_lt` / `prob_gt`.
+  - Exported `DynamicThresholdPolicy` / `dynamic_threshold_policy` and enabled both `DynamicThresholdPolicy` and `multiplicative_shift_policy` in `bayesian_policy_contrast`.
+- **Counterfactual trajectory rollout adapters** (#39):
+  - Extended `CausalDynamics.simulate_counterfactual_trajectories` for `BayesianClusterGCompFit` and `BayesianClusterHurdleFit` under shared parameter and exogenous draws.
+- **Irregular-panel cluster hazard & saturating rebound** (#54):
+  - Exported `BayesianClusterHazardFit`, `fit_bayesian_cluster_hazard` (15-point Gauss–Hermite cluster marginalisation + Laplace posterior with `:cloglog` `elapsed_days` offset and `:logit` links), and `bayesian_hazard_survival_contrast`.
+  - Exported `BayesianSaturatingReboundFit`, `fit_bayesian_saturating_rebound`, and `bayesian_rebound_contrasts`.
+- **Joint bivariate hierarchical cluster model** (#55):
+  - Exported `BayesianBivariateClusterFit` and `fit_bayesian_bivariate_cluster` (`family2 = :gaussian` via exact 2×2 Woodbury marginal likelihood; `family2 = :poisson` via exact closed-form conditional Gaussian marginalisation + 15-point Gauss–Hermite), reporting posterior credible intervals and directional probabilities for cross-outcome correlations.
+
+## [0.9.10] - 2026-12-25
+
+### Added
+
+- **Partial interference (`run_partial_interference`)**:
+  - Added `blocks` keyword for block-stratified cluster-level M-estimation
+    variance (block-demeaned cluster influence curves with `t(K - B)` critical
+    values).
+  - Added `allocation = :targeted` with `target_scores` and `target_strength`
+    for within-cluster logistic-tilted trait-targeted allocation policies at
+    target coverage `(alpha0, alpha1)`.
+- **Bayesian cluster hurdle (`bayesian_arm_contrasts`)**:
+  - Exported `bayesian_arm_contrasts` to evaluate joint multi-arm (`> 2` level)
+    categorical or numeric arm contrasts (`arm - reference`) on shared
+    posterior draws, returning per-arm means, `overall`/`presence`/`intensity`
+    summaries, and full joint posterior covariance matrices.
+- **Cross-package uncertainty bridges**:
+  - Exported `joint_uncertainty_from_lmtp_contrast` and
+    `joint_uncertainty_from_partial_interference` to construct
+    `CausalDynamics.JointUncertainty` objects directly from
+    `run_discrete_lmtp_contrast` and `run_partial_interference` outputs.
+
+## [0.9.9] - 2026-12-25
+
+### Added
+
+- **Sequential & survival LMTP**: `run_sequential_lmtp` and `run_survival_lmtp`
+  accept `cluster` (for cluster-robust EIF standard errors with `t(K - 1)`
+  critical values) and `fold_groups` (for grouped cross-fitting).
+- **Longitudinal VA-PPI**: `run_longitudinal_ppi` accepts `cluster` to sum
+  subject-level influence curves within clusters for cluster-robust sandwich
+  covariance.
+- **Sensitivity analysis**: export `bias_to_null` (alias for
+  `tipping_point_bias`), and add cluster-aware `df` and `n_clusters` keyword
+  arguments to `partial_r2_calibration` and `sensitivity_report`.
+- **Partial interference**: `run_partial_interference` now supports
+  `handle_missing = :ipcw` (inverse-probability-of-observation weighting) and
+  exposes `propensity_diagnostics` (`min_propensity`, `max_propensity`,
+  `cluster_ess`, `max_weight_share`, `positivity_ok`).
+- **Bayesian cluster g-computation & hurdle models**: built-in pure-Julia
+  GPD PSIS tail smoother fallback (Zhang–Stephens / Vehtari et al. 2024) so
+  `correction = :psis` works without loading `PSIS.jl`; exported
+  `posterior_predictive` for `BayesianClusterHurdleFit` and
+  `BayesianClusterGCompFit`; automatic categorical (`String`, `Symbol`,
+  `CategoricalValue`) covariate encoding; and `offset = :empirical` in
+  `bayesian_policy_contrast`.
+- **Cross-package uncertainty**: `CausalDynamics.joint_uncertainty` bridges for
+  `LongitudinalPPIResult`, `MixedGComputationResult`, and `MMRMResult`, plus
+  exported `joint_uncertainty_from_hurdle` for combining two-part hurdle
+  presence and intensity results.
+
+### Changed
+
+- **Sequential & survival LMTP**: add tiny-sample (`:insufficient_sample`)
+  and severe cumulative weight-concentration (`:concentrated_weights` in
+  `run_sequential_lmtp`) inference gating, withholding confidence intervals
+  when cumulative weights concentrate or sample/cluster/fold-group counts are
+  too small.
+- **Longitudinal VA-PPI**: `ConditionalAcquisition` withholds standard errors
+  and intervals (`:empty_numerator`) when the observed numerator is empty, and
+  switches to boundary-aware logit or `[0, 1]`-clipped Wald intervals when
+  linear bounds cross `[0, 1]` or the estimate lies on the boundary;
+  `LogisticObservation` handles missing history covariates via mean imputation
+  plus a missingness indicator.
+
+## [0.9.8] - 2026-12-23
+
+### Fixed
+
+- `run_did_2x2`, `run_did_staggered` and `aggregate_did` no longer treat an arm
+  with a single unit as having zero variance. The point estimate is unchanged,
+  while `se` and interval bounds are now `NaN` (and `aggregate_did` reports
+  `covariance_status = :unavailable`). Earlier versions understated the
+  standard error in such designs, for example one treated state.
+
+### Documentation
+
+- Describe `lalonde_nsw.csv` as an observational comparison, not the experimental
+  sample, and add the experimental fixture `nsw_experimental.csv`.
+- Update the NHEFS case-study figures to the confounder set of *What If*.
+
+## [0.9.7] - 2026-12-22
+
+### Added
+
+- `run_sequential_lmtp` exposes `cumulative_weight_diagnostics` (`ess`,
+  `ess_fraction`, `max_weight`, `max_squared_weight_share`, `concentrated`,
+  `warning_reason`) to flag severe cumulative weight concentration across visits.
+- `run_survival_lmtp` exposes `out_of_range_estimate` and `interval_scale`
+  (`:logit`, `:linear_clipped`, `:unavailable`) and warns when a fitted risk
+  falls outside `(0, 1)` and falls back to linear clipped bounds.
+- `run_lmtp_grid(...; retain_influence=true)` can retain labelled, row-aligned
+  unit influences and point estimates for joint inference across supported
+  unstratified continuous LMTP policies. Stratified and pooled-imputation
+  retention remain unavailable.
+
+### Documentation
+
+- Distinguish per-visit and cumulative overlap in sequential LMTP. Explain
+  the limits of Wald intervals and probability transformations for binary outcomes.
+- Show how to check membership of a disconnected Anderson–Rubin set and
+  distinguish empty sets from unavailable inference in IV simulations.
+
+## [0.9.6] - 2026-12-20
 
 ### Added
 
@@ -22,6 +146,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   standard errors and intervals when safeguards modify the score or the
   fitted Gaussian derivative weight lacks a finite second moment. Inspect
   `inference_status`, `score_diagnostics` and `gaussian_ratio_index`.
+- `run_survival_lmtp` and `execute_estimand` now report delta-method logit-scale
+  Wald confidence intervals (falling back to linear bounds clipped to `[0, 1]`
+  outside `(0, 1)`) for `[0, 1]` survival and competing-risks cumulative
+  incidence probabilities, avoiding boundary asymmetry under low incidence and
+  heavy censoring.
+- `run_frontdoor_estimator` applies a scale-relative `:degenerate_score`
+  variance guard to both `:onestep` and `:linear_product`, withholding
+  ordinary standard errors and intervals when centred influence contributions
+  are constant or numerically indistinguishable from zero relative to the
+  outcome scale.
 
 ## [0.9.5] - 2026-12-16
 

@@ -50,12 +50,16 @@ run_transport_dr
 
 ## Positivity & sensitivity analysis
 
+`partial_r2_calibration` and `sensitivity_report` accept `n_clusters` or an
+explicit `df` keyword argument for cluster-randomised sensitivity calibration.
+
 ```@docs
 positivity_report
 screen_feasible_additive_shifts
 positivity_markdown
 attach_positivity_summary!
 tipping_point_bias
+bias_to_null
 partial_r2_calibration
 sensitivity_report
 sensitivity_markdown

@@ -1,18 +1,5 @@
 """Nonparametric bootstrap uncertainty for discrete LMTP contrasts."""
 
-"""
-    _bootstrap_row_indices(n, rng; cluster_ids=nothing) -> Vector{Int}
-
-Row indices for one bootstrap replicate (i.i.d. or cluster resample).
-"""
-function _bootstrap_row_indices(
-    n::Int,
-    rng;
-    cluster_ids::Union{Nothing, AbstractVector} = nothing,
-)
-    return first(_bootstrap_resample(n, rng; cluster_ids = cluster_ids))
-end
-
 function _expand_cluster_sample(cluster_ids::AbstractVector, sampled::AbstractVector)
     idx = Int[]
     copy_ids = Int[]

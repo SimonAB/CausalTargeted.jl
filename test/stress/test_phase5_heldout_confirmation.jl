@@ -2,7 +2,7 @@ using Test, LinearAlgebra, Statistics, DataFrames, CSV, TOML, Distributions
 LinearAlgebra.BLAS.set_num_threads(1)
 
 using CausalTargeted
-include(joinpath(@__DIR__, "stress", "phase5_heldout_confirmation.jl"))
+include(joinpath(@__DIR__, "phase5_heldout_confirmation.jl"))
 using .Phase5HeldoutConfirmation
 
 @inline _test_logistic(x::Real) = x >= 0 ? inv(1.0 + exp(-x)) : (ex = exp(x); ex / (1.0 + ex))

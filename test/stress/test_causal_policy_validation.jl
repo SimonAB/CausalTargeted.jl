@@ -2,7 +2,7 @@ using Test, LinearAlgebra, Statistics, DataFrames, CSV, TOML
 LinearAlgebra.BLAS.set_num_threads(1)
 
 using CausalTargeted
-include(joinpath(@__DIR__, "stress", "causal_policy_validation.jl"))
+include(joinpath(@__DIR__, "causal_policy_validation.jl"))
 using .CausalPolicyValidation
 
 @inline _test_logistic(x::Real) = x >= 0 ? inv(1 + exp(-x)) : exp(x) / (1 + exp(x))
@@ -223,7 +223,7 @@ end
     @test_throws ArgumentError paired_method_summaries(vcat(rows_fail, rows_fail[2:2]))
 end
 
-const _PSIS_REF_PATH = joinpath(@__DIR__, "stress", "logistic_psis_reference.jl")
+const _PSIS_REF_PATH = joinpath(@__DIR__, "logistic_psis_reference.jl")
 if isfile(_PSIS_REF_PATH)
     @testset "End-to-end 2-replication PSIS smoke run" begin
         mktempdir() do tmpdir
