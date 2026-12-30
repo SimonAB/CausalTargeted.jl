@@ -5,9 +5,13 @@ All notable changes to CausalTargeted.jl will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] — 0.9.12
+## [0.9.13] - 2026-12-30
 
 - Support GraphPPL 5 with RxInfer 6.4 alongside the earlier GraphPPL 4 integration.
+- Expose `MediationSPI.psis_backend` so CausalMediation can record which PSIS smoother it uses.
+
+## [0.9.12] - 2026-12-28
+
 - Standardise direct and spillover effects over peers under targeted allocation. Preserve withheld inference, block centring, sampling units and identifier alignment in joint uncertainty.
 - Simulate persistent site intercepts and zero-truncated counts. Correct known-site predictive covariance and logistic interval survival. Reject unknown treatment levels and withhold inference after failed fits.
 - Make PSIS backend choice explicit and record its diagnostics. Reuse cluster indices, quadrature and predictor workspaces. Report Laplace curvature diagnostics.

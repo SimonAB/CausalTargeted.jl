@@ -1,5 +1,11 @@
 ## Registration status
 
+Version **0.9.13** adds GraphPPL 5 compatibility and exposes
+`MediationSPI.psis_backend`. Check [General](https://github.com/JuliaRegistries/General/blob/master/C/CausalTargeted/Versions.toml)
+for registered versions.
+
+## Historical release notes
+
 Version **0.5.3** is prepared on `main` (pending General registration). It
 fixes silent unloaded-extension fallbacks for the nine MLJ/MLJFlux Super
 Learner candidates, adds the unexported `CausalTargeted.MediationSPI` contract

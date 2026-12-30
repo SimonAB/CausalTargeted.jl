@@ -65,6 +65,9 @@ using Test
         @test res_psis.lower[1] < res_psis.mean[1] < res_psis.upper[1]
 
         @test res_psis.metadata.psis_diagnostics.backend === :builtin
+        @test CausalTargeted.MediationSPI.psis_backend().backend === :builtin
+        @test CausalTargeted.MediationSPI.psis_backend(:psisjl).version == Base.pkgversion(PSIS)
+        @test_throws ArgumentError CausalTargeted.MediationSPI.psis_backend(:auto)
         @test_throws ArgumentError CausalTargeted._psis_backend(:auto)
 
         draws = randn(StableRNG(17), 1, 1000)
