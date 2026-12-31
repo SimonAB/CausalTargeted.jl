@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.9.12] - 2026-12-28
 
+- Make both minima optional in `screen_feasible_additive_shifts` and add `loss_components` and `method`. Adaptive normalisation uses the full valid grid per direction before applying hard minima. Scored reports include each loss contribution. The magnitude-only default preserves the original report.
 - Standardise direct and spillover effects over peers under targeted allocation. Preserve withheld inference, block centring, sampling units and identifier alignment in joint uncertainty.
 - Simulate persistent site intercepts and zero-truncated counts. Correct known-site predictive covariance and logistic interval survival. Reject unknown treatment levels and withhold inference after failed fits.
 - Make PSIS backend choice explicit and record its diagnostics. Reuse cluster indices, quadrature and predictor workspaces. Report Laplace curvature diagnostics.

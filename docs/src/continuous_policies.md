@@ -117,6 +117,22 @@ ESS as ``(\sum_i H_i)^2 / \sum_i H_i^2``. Relative ESS divides this by the
 number of observations. ESS describes weight concentration and helps assess
 conditional overlap under the fitted exposure model.
 
+Use `loss_components` to choose what to optimise. Set a minimum only when
+it is a requirement that a better score cannot offset.
+
+| Setting | Components | Hard minima |
+|:---|:---|:---|
+| Hard constraints | `(:magnitude,)` (default) | Set one or both minima |
+| Soft penalties | Magnitude and the penalties of interest | Omit both minima |
+| Hybrid | The same components as for soft penalties | Set one or both minima |
+
+Both `min_fraction_shifted` and `min_relative_ess` default to `nothing`.
+Each supplied minimum is inclusive and lies in `[0, 1]`. Omitting the
+minima with the magnitude-only default maximises achieved change without
+penalising low coverage or concentrated weights.
+
+##### Hard constraints
+
 ```julia
 using CausalTargeted, DataFrames, StableRNGs
 
@@ -125,18 +141,104 @@ w = randn(rng, 400)
 data = DataFrame(W = w, A = 0.6 .* w .+ 0.8 .* randn(rng, 400))
 policy = feasible_additive_shift_policy(-1.85, 1.70; sd_scale = 1.0)
 
-report = screen_feasible_additive_shifts(data, :A; baseline = [:W], policy,
-    deltas = -1.0:0.05:1.0, min_fraction_shifted = 0.75, min_relative_ess = 2 / 3)
+grid = (baseline = [:W], policy = policy, deltas = -1.0:0.05:1.0)
+minima = (min_fraction_shifted = 0.75, min_relative_ess = 2 / 3)
+report = screen_feasible_additive_shifts(data, :A; grid..., minima...)
 report[report.selected, :]
 metadata(report, "direction_status")
 ```
 
 The 0.05 SD spacing, 75% minimum shifted and two-thirds minimum relative ESS
-are example settings. The screen chooses the shift with the largest absolute
-achieved mean separately for increases and decreases among candidates that
-meet both minima. If you use the screen to choose a policy from the data,
+are example settings. The default `loss_components = (:magnitude,)` selects
+the largest absolute achieved mean shift separately for increases and decreases
+among candidates that meet both minima. A single component needs no
+normalisation. Specifying both defaults explicitly preserves the seven
+columns, selected rows and direction metadata of the original screen.
+
+```julia
+explicit = screen_feasible_additive_shifts(data, :A; grid..., minima...,
+    loss_components = (:magnitude,), method = :adaptive_normalisation)
+@assert isequal(report, explicit)
+@assert metadata(report) == metadata(explicit)
+```
+
+The trailing comma in `(:magnitude,)` creates a one-element tuple.
+If you use the screen to choose a policy from the data,
 accounting for that choice in subsequent effect inference is a separate
 question from inference for a prespecified policy.
+
+##### Soft penalties and hybrid selection
+
+The soft screen trades off achieved change, weight dispersion, intervention
+burden and coverage. A penalty alone gives no guaranteed minimum. The hybrid
+screen enforces the two requirements from the previous example while keeping
+the scores fixed. To enforce just one, pass only that keyword.
+
+```julia
+loss_components = (:magnitude, :dispersion, :burden, :coverage)
+soft = screen_feasible_additive_shifts(data, :A; grid..., loss_components)
+hybrid = screen_feasible_additive_shifts(data, :A; grid..., loss_components, minima...)
+
+@assert isequal(soft.selection_loss, hybrid.selection_loss)
+@assert metadata(soft, "loss_weights") == metadata(hybrid, "loss_weights")
+hybrid[hybrid.selected, [:delta, :loss_magnitude, :loss_dispersion,
+    :loss_burden, :loss_coverage, :selection_loss]]
+```
+
+##### How scores are calculated
+
+Choose any distinct subset of the following components.
+
+| Component | Loss before standardisation | Interpretation |
+|:---|:---|:---|
+| `:magnitude` | `-abs(effective_shift) / policy.sd_scale` | Reward a larger achieved change in SD units |
+| `:dispersion` | `1 / relative_ess - 1` | Penalise concentrated density ratios |
+| `:burden` | `fraction_shifted * delta^2` | Penalise the mean squared individual change in SD units |
+| `:coverage` | `(1 - fraction_shifted)^2` | Penalise a larger fraction of unchanged observations |
+
+1. **Form a reference grid for each direction.** Include each distinct nominal
+   shift once if the achieved change is finite and nonzero and ESS is finite
+   and positive. Zero achieved shifts can meet the minima but cannot win.
+2. **Calculate losses.** With multiple components, `method = :adaptive_normalisation`
+   centres each term and divides it by its sample SD on that grid. Effectively
+   constant terms contribute zero, including when there is only one candidate.
+   A single component uses its raw loss with weight one.
+3. **Select among eligible shifts.** Apply the supplied minima and minimise
+   the sum of contributions. Ties favour smaller absolute nominal shifts,
+   then input order. If none qualify, the direction has status
+   `:no_eligible_candidate` and retains any computed scores.
+
+For specifications other than `(:magnitude,)`, each `loss_<name>` column
+gives a signed contribution to `selection_loss`. Negative contributions lower
+the total. Unscored rows have `NaN` in all loss columns. Read
+`metadata(hybrid, "loss_weights")` for the inverse SDs
+by direction, with zero for constant terms and `nothing` for an empty grid.
+The report also records `"loss_components"`, `"method"`, `"constraints"`
+and `"sd_scale"` in its metadata.
+
+Equal weight per SD is a modelling choice. Changing the grid can change the
+weights, and correlated penalties can favour small interventions. For a fixed
+grid and exposure fit, changing the minima affects only eligibility and
+selection. Compare scores within the same direction and reference grid.
+
+##### Custom losses
+
+For custom losses, pass a named tuple of functions. This example rewards
+achieved change and penalises coverage below 90%, keeping both hard minima.
+
+```julia
+coverage = screen_feasible_additive_shifts(data, :A; grid..., minima...,
+    loss_components = (
+        magnitude = r -> -abs(r.effective_shift) / policy.sd_scale,
+        limited_coverage = r -> max(0, 0.9 - r.fraction_shifted)^2,
+    ))
+coverage[coverage.selected, [:delta, :loss_magnitude, :loss_limited_coverage, :selection_loss]]
+```
+
+Each function receives a named tuple with `delta`, `effective_shift`,
+`fraction_shifted`, `ess` and `relative_ess`. Return a finite real number for
+every shift on the reference grid, including those that fail a hard minimum.
+Keep the functions independent of outcomes.
 
 ### Smooth bounded logit shift
 
